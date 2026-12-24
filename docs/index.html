@@ -1,6 +1,184 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
-<title>Match Ready</title>
-<p>Match Ready is a free Windows app: <a href="https://github.com/isumenuka/match-ready">github.com/isumenuka/match-ready</a></p>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Match Ready: a free Windows app for VALORANT players</title>
+<meta name="description" content="Closes the programs you choose before the game, keeps Wi-Fi scans away from it, and tells you afterwards what limits your FPS. Free and open source.">
+<link rel="canonical" href="https://match-ready.isumenuka.me/">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#0e1813">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Match Ready: a free Windows app for VALORANT players">
+<meta property="og:description" content="Closes the programs you choose before the game, keeps Wi-Fi scans away from it, and tells you afterwards what limits your FPS. Free and open source.">
+<meta property="og:url" content="https://match-ready.isumenuka.me/">
+<meta property="og:image" content="https://match-ready.isumenuka.me/share.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="night">
+  <div class="wrap bar">
+    <a class="brand" href="./"><img src="icon.png" width="30" height="30" alt="">Match Ready</a>
+    <nav class="links" aria-label="Main">
+      <a href="./#steps">How it works</a>
+      <a href="./#performance-mode">Performance mode</a>
+      <a href="./#install">Install</a>
+      <a href="https://github.com/isumenuka/match-ready">Source code</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<section class="hero night">
+  <div class="wrap">
+    <div class="intro">
+      <h1>Get your PC ready before you play VALORANT</h1>
+      <div>
+        <p>Match Ready is a small, free Windows app. It closes the programs you choose, keeps Wi-Fi scans away from your game, and tells you afterwards what limits your FPS.</p>
+        <p class="actions"><a class="button" href="https://github.com/isumenuka/match-ready/releases/latest/download/MatchReady-Setup.exe">Download for Windows</a> <a href="https://github.com/isumenuka/match-ready">Read the source code</a></p>
+        <p class="facts">Windows 10 and 11, 64-bit. About 2 MB.</p>
+      </div>
+    </div>
+    <div class="window" role="img" aria-label="The Match Ready window with example numbers. On top is a check of the PC. On the left is a list of open programs with check boxes. On the right is the report of the last game. Below is the button Boost and Play.">
+      <div class="title"><img src="icon.png" alt="">Match Ready<svg width="104" height="12" viewBox="0 0 104 12" fill="none" stroke="#000"><path d="M0 6.5h11"/><path d="M46.5.5h11v11h-11z" stroke="#bbb"/><path d="m92.500.5 11 11m0-11-11 11"/></svg></div>
+      <div class="body">
+        <div class="top-line"><span class="name">PC check</span><span class="push">About</span></div>
+        <p class="good">Charger is plugged in.</p>
+        <p class="good">PC restarted about 4 h ago.</p>
+        <p class="bad">1.5 GB of 7.4 GB RAM is free. Tick big programs in the list below to close them.</p>
+        <p class="bad">Wi-Fi is on 2.4 GHz (signal 90%). A cable or 5 GHz is steadier for games.</p>
+        <p class="good">Ping: router 1 ms, internet 9 ms.</p>
+        <div class="halves">
+          <div>
+            <div class="name-line"><span class="name">Close these before the game</span></div>
+            <div class="list">
+              <div class="row"><span>Program</span><span>RAM</span></div>
+              <div class="row"><span><span class="check on">Google Chrome</span></span><span>966 MB</span></div>
+              <div class="row"><span><span class="check on">Visual Studio Code</span></span><span>676 MB</span></div>
+              <div class="row"><span><span class="check">Spotify</span></span><span>214 MB</span></div>
+            </div>
+            <div class="options"><span class="check">Force close if a ticked program refuses (unsaved work is lost)</span><span class="check">Performance mode: faster, loud fans, Windows asks first</span></div>
+          </div>
+          <div class="report">
+            <div class="name-line"><span class="name">Did it help?</span><span class="push">I changed something</span></div>
+            <div class="list">
+              <div class="row"><span>&nbsp;</span><span>Last game</span><span>Since change</span><span>Before</span></div>
+              <div class="row"><span>Average FPS</span><span>124</span><span>-</span><span>-</span></div>
+              <div class="row"><span>Slow frames per minute</span><span>21.4</span><span>-</span><span>-</span></div>
+              <div class="row"><span>Packet loss</span><span>0.049%</span><span>-</span><span>-</span></div>
+              <div class="row"><span>Processor speed</span><span>2.76 GHz</span><span>-</span><span>-</span></div>
+              <div class="row"><span>Temperature</span><span>69 °C</span><span>-</span><span>-</span></div>
+              <div class="row"><span>Rounds counted</span><span>2</span><span>-</span><span>-</span></div>
+            </div>
+            <p class="says">The processor limits your FPS: it needs 8.5 ms per frame, the graphics card only 1.5 ms. Low graphics will not help much.</p>
+          </div>
+        </div>
+        <div class="end"><span class="push main">Boost &amp; Play</span><span class="push">Check again</span><p>The game is closed, and the report is ready.</p></div>
+        <p class="small">Match Ready isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="steps">
+  <div class="wrap split">
+    <div>
+      <h2>What happens when you press Boost &amp; Play</h2>
+      <p>When the game closes, everything goes back to how it was. Only the programs you closed stay closed.</p>
+    </div>
+    <ol class="steps">
+      <li><h3>Your ticked programs close</h3><p>Only the ones you ticked. This frees memory for the game.</p></li>
+      <li><h3>Other programs step back</h3><p>They get a lower priority, so the game goes first when the processor is busy.</p></li>
+      <li><h3>Wi-Fi scans pause</h3><p>Windows looks for other networks now and then, and that can cause lag. If the PC has been on for more than 12 hours, Match Ready also reconnects Wi-Fi first.</p></li>
+      <li><h3>The laptop speeds up, if you want that</h3><p>Some Dell and Alienware laptops have a <a href="#performance-mode">performance mode</a>. It stays off until you tick it.</p></li>
+      <li><h3>VALORANT starts</h3><p>The app starts it the same way as Riot's own shortcut.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="mist">
+  <div class="wrap">
+    <h2>After the game, you see what limits your FPS</h2>
+    <p>The report shows average FPS, slow frames, packet loss, processor speed and temperature. It also says which of these three holds your PC back:</p>
+    <ul class="three">
+      <li><h3>The processor</h3><p>This is common in VALORANT. A cooler or faster processor and faster RAM help. Low graphics settings hardly do.</p></li>
+      <li><h3>The graphics card</h3><p>Then lower graphics settings in the game help most.</p></li>
+      <li><h3>An FPS limit or VSync</h3><p>Then your PC has time left, and you can raise the limit in the game.</p></li>
+    </ul>
+    <p class="after"><strong>Will you get more FPS?</strong> Maybe a little. Don't expect a big jump. If you change something, such as a game setting or the Wi-Fi, press "I changed something". The report then compares your new games with the ones before.</p>
+  </div>
+</section>
+
+<section class="night">
+  <div class="wrap split">
+    <div>
+      <h2>What Match&nbsp;Ready leaves alone</h2>
+      <h3>Can you get banned for using it?</h3>
+      <p>Nobody can promise that you won't, and neither does this app. Riot has not reviewed or approved it.</p>
+    </div>
+    <ul class="never">
+      <li>It never opens, changes or reads the memory of VALORANT, the Riot Client or Vanguard. It does not change their priority either.</li>
+      <li>It has no overlay, no macros, no drivers and no code injection.</li>
+      <li>It reads the game's own log file only after the game has closed.</li>
+      <li>It changes no game settings. If you used "Low graphics" in version 1.0, it puts your old settings back once.</li>
+      <li>It asks for administrator rights only for performance mode, and only if you switched that on.</li>
+      <li>It uploads nothing about you, and there is no account.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="performance-mode">
+  <div class="wrap split">
+    <div>
+      <h2>Performance mode for Dell and Alienware laptops</h2>
+      <p>These laptops have their own mode for games, also called G-Mode or Game Shift. The processor gets more power and the fans get loud. Match Ready switches it on when the game starts and off when it closes.</p>
+      <p>Windows asks you before every game. It shows "Unknown publisher", because the app is not signed.</p>
+    </div>
+    <div class="right">
+      <table>
+        <thead><tr><th scope="col">90-second test on a Dell G5 15 SE</th><th scope="col">Normal</th><th scope="col">Performance mode</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Processor speed</th><td>3.54 GHz</td><td>3.76 GHz</td></tr>
+          <tr><th scope="row">Temperature</th><td>92 °C</td><td>100 °C</td></tr>
+        </tbody>
+      </table>
+      <h3>Laptops that show the check box</h3>
+      <ul class="facts-list">
+        <li><strong>Dell:</strong> G3, G5, G15 and G16</li>
+        <li><strong>Alienware:</strong> m16 R1 (not the AMD version), m18, x16, 16 Area-51, 16 Aurora, 16X Aurora and 18 Area-51</li>
+        <li>Only the Dell G5 15 SE has been tested so far, and not yet in real games. It works only with the charger plugged in.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="install" class="mist">
+  <div class="wrap split">
+    <div>
+      <h2>Install Match&nbsp;Ready</h2>
+      <p class="actions"><a class="button" href="https://github.com/isumenuka/match-ready/releases/latest/download/MatchReady-Setup.exe">Download for Windows</a></p>
+      <p>GitHub builds every version from the <a href="https://github.com/isumenuka/match-ready">public code</a>. The <a href="https://github.com/isumenuka/match-ready/releases/latest">release page</a> has a checksum, so you can check your download.</p>
+    </div>
+    <ol class="steps">
+      <li><h3>Open the file MatchReady-Setup.exe</h3><p>Windows may say "Windows protected your PC", because the installer is not signed. If you trust it, click <strong>More info</strong>, then <strong>Run anyway</strong>.</p></li>
+      <li><h3>Follow the steps</h3><p>On some Windows 11 PCs, Smart App Control blocks unsigned apps completely. Please don't switch off this protection just for this app.</p></li>
+      <li><h3>Open Match Ready from the Start menu</h3><p>To remove it later, open Windows <strong>Settings &gt; Apps</strong>, find Match Ready and choose <strong>Uninstall</strong>. That also deletes your settings and history.</p></li>
+    </ol>
+  </div>
+</section>
+</main>
+<footer class="night">
+  <div class="wrap">
+    <nav class="links" aria-label="More">
+      <a href="privacy.html">Privacy policy</a>
+      <a href="terms.html">Terms of use</a>
+      <a href="https://github.com/isumenuka/match-ready/issues">Report a problem</a>
+      <a href="https://github.com/isumenuka/match-ready/releases">All versions</a>
+    </nav>
+    <p>Match Ready isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+  </div>
+</footer>
+</body>
 </html>
