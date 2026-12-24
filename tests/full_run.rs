@@ -198,6 +198,135 @@ fn does_nothing_while_the_game_is_already_open() {
     assert_eq!(priority(polite), Some(NORMAL_PRIORITY_CLASS));
 }
 
+// ---------------------------------------------------------------- performance mode
+
+/// What a made-up laptop writes down: its profile and its switch. See cooling.rs.
+const NORMAL: &str = "151 0";
+const PERFORMANCE: &str = "171 1";
+
+/// Runs the app with a stand-in game on a made-up laptop.
+fn on_laptop(stage: &Stage, game: &str, mode: &str) -> Command {
+    let laptop = stage.folder.join("laptop.txt");
+    std::fs::write(&laptop, mode).unwrap();
+    let mut app = Command::new(APP);
+    app.env("LOCALAPPDATA", &stage.folder)
+        .env("VBT_LAPTOP", &laptop)
+        .env("VBT_LOOK_AT", &laptop)
+        .arg("--stand-in")
+        .arg(stage.program(game))
+        .arg("--performance");
+    app
+}
+
+fn mode(stage: &Stage) -> String {
+    std::fs::read_to_string(stage.folder.join("laptop.txt")).unwrap()
+}
+
+#[test]
+fn performance_mode_is_on_only_while_the_game_runs() {
+    let stage = Stage::new("fast");
+    let out = on_laptop(&stage, "vbt-fast.exe", NORMAL).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    println!("{text}");
+    assert!(out.status.success(), "{text}");
+    let seen = std::fs::read_to_string(stage.folder.join("vbt-fast.seen")).unwrap();
+    assert_eq!(seen, format!("locked: false\n{PERFORMANCE}"));
+    assert_eq!(mode(&stage), NORMAL);
+    for words in [
+        "Performance mode is on",
+        "Game closed. Performance mode is off again.",
+        "Performance mode: true",
+    ] {
+        assert!(text.contains(words), "no \"{words}\" in: {text}");
+    }
+}
+
+/// Like "End task" in Task Manager. The app cannot clean up, so its helper has to.
+#[test]
+fn the_old_mode_comes_back_when_the_app_is_ended() {
+    let stage = Stage::new("ended");
+    let mut app = on_laptop(&stage, "vbt-ended.exe", NORMAL)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut output = BufReader::new(app.stdout.take().unwrap());
+    let mut text = String::new();
+    while !text.contains("[started]") {
+        assert!(output.read_line(&mut text).unwrap() > 0, "{text}");
+    }
+    assert_eq!(mode(&stage), PERFORMANCE);
+    app.kill().unwrap();
+    app.wait().unwrap();
+    wait_for("old mode", || (mode(&stage) == NORMAL).then_some(()));
+    // The stand-in closes by itself. Then its folder can go.
+    std::thread::sleep(Duration::from_secs(8));
+}
+
+#[test]
+fn the_game_starts_as_usual_if_the_laptop_refuses() {
+    let stage = Stage::new("refuses");
+    let odd = "151 0 refuses";
+    let out = on_laptop(&stage, "vbt-refused.exe", odd).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    for words in [
+        "Performance mode stays off: the laptop refused it.",
+        "Game closed.",
+        "Performance mode: false",
+    ] {
+        assert!(text.contains(words), "no \"{words}\" in: {text}");
+    }
+    assert_eq!(mode(&stage), odd);
+}
+
+// ---------------------------------------------------------------- the report
+
+/// After Stop the game is still open, so its log cannot be read yet. The measurement has to
+/// wait and then find the right log.
+#[test]
+fn a_measurement_waits_for_its_log() {
+    let stage = Stage::new("waits");
+    let own = stage.folder.join("MatchReady");
+    let play = |game: &str| {
+        let out = Command::new(APP)
+            .env("LOCALAPPDATA", &stage.folder)
+            .env("VBT_SECONDS", "2")
+            .arg("--stand-in")
+            .arg(stage.program(game))
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let text = play("vbt-first.exe");
+    assert!(text.contains("Not in the report yet: "), "{text}");
+    let waiting = std::fs::read_to_string(own.join("waiting.csv")).unwrap();
+    let start = waiting.lines().nth(1).unwrap().split(',').next().unwrap();
+
+    // Now the log of that session can be read, next to an older one.
+    let sample = std::fs::read_to_string("tests/sample.log").unwrap();
+    let logs = stage.folder.join("VALORANT\\Saved\\Logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("ShooterGame-old.log"), &sample).unwrap();
+    let new = sample.replace("2026.12.23-17.05.30", start);
+    assert_ne!(new, sample);
+    std::fs::write(logs.join("ShooterGame.log"), new).unwrap();
+    let text = play("vbt-second.exe");
+    assert!(!text.contains("Not in the report yet"), "{text}");
+
+    let history = std::fs::read_to_string(own.join("history.csv")).unwrap();
+    let lines: Vec<Vec<&str>> = history.lines().map(|l| l.split(',').collect()).collect();
+    let column = |name: &str| lines[0].iter().position(|c| *c == name).unwrap();
+    let (boosted, frames, pings) = (column("boosted"), column("frames"), column("internet_sent"));
+    assert_eq!(lines.len(), 3, "{history}");
+    assert_eq!((lines[1][boosted], lines[1][pings]), ("0", "0"));
+    assert_eq!((lines[2][0], lines[2][boosted]), (start, "1"));
+    assert_eq!(lines[2][frames], lines[1][frames]);
+    assert_ne!(lines[2][pings], "0", "{history}");
+    assert!(!own.join("waiting.csv").exists());
+}
+
+// ---------------------------------------------------------------- old graphics
+
 /// A made-up VALORANT folder, so the real settings file is never used in a test.
 struct FakeGame {
     stage: Stage,
@@ -221,12 +350,8 @@ impl FakeGame {
     fn new(name: &str) -> FakeGame {
         let stage = Stage::new(name);
         let config = stage.folder.join("VALORANT\\Saved\\Config");
-        let shared = config.join("WindowsClient");
         let own = config.join(format!("{ACCOUNT}-xx\\WindowsClient"));
-        std::fs::create_dir_all(&shared).unwrap();
         std::fs::create_dir_all(&own).unwrap();
-        let last_player = format!("[UserInfo]\r\nLastKnownUser={ACCOUNT}\r\n");
-        std::fs::write(shared.join("RiotLocalMachine.ini"), last_player).unwrap();
         let file = own.join("GameUserSettings.ini");
         std::fs::write(&file, GRAPHICS).unwrap();
         let program = stage.program(&format!("vbt-{name}.exe"));
@@ -265,18 +390,26 @@ impl FakeGame {
 }
 
 #[test]
-fn graphics_are_low_and_locked_before_the_game_starts() {
+fn brings_back_the_graphics_that_version_1_0_changed() {
     let fake = FakeGame::new("graphics");
-    let program = fake.program.to_str().unwrap();
-    let text = fake.app(&["--stand-in", program, "--low-graphics"]);
-    println!("{text}");
-    assert!(text.contains("Graphics set to low and locked."), "{text}");
-    assert_eq!(fake.seen(), format!("locked: true\n{LOW_GRAPHICS}"));
-    assert_eq!(fake.now(), fake.seen(), "still so after the game");
+    // Exactly what version 1.0 left behind, including the name it gave to its copy.
+    let mix = |hash: u32, byte: u8| (hash ^ byte as u32).wrapping_mul(0x0100_0193);
+    let code = format!("{ACCOUNT}-xx").bytes().fold(0x811C_9DC5, mix);
+    let own = fake.stage.folder.join("MatchReady");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join(format!("game-settings-{code:08x}.ini")), GRAPHICS).unwrap();
+    std::fs::write(own.join("config.json"), r#"{"low_graphics":true}"#).unwrap();
+    std::fs::write(&fake.file, LOW_GRAPHICS).unwrap();
+    let mut marks = std::fs::metadata(&fake.file).unwrap().permissions();
+    marks.set_readonly(true);
+    std::fs::set_permissions(&fake.file, marks).unwrap();
 
     let text = fake.app(&["--normal-graphics"]);
     assert!(text.contains("Your old graphics are back"), "{text}");
     assert_eq!(fake.now(), format!("locked: false\n{GRAPHICS}"));
+    let config = std::fs::read_to_string(own.join("config.json")).unwrap();
+    assert!(config.contains(r#""low_graphics": false"#), "{config}");
+    assert_eq!(std::fs::read_dir(&own).unwrap().count(), 1);
 }
 
 #[test]

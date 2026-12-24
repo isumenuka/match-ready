@@ -1,12 +1,14 @@
 //! Light measuring while you play: one ping per second to the router and to the
-//! internet, and every 15 seconds the CPU speed, free RAM and busiest programs.
+//! internet, and every 15 seconds the CPU speed and temperature, free RAM and the busiest
+//! programs.
 
 use crate::apps::wide;
 use crate::checks;
 use crate::procs::{self, Proc};
 use crate::report::Record;
 use std::collections::HashMap;
-use std::ptr::null;
+use std::mem::size_of;
+use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -16,8 +18,9 @@ use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetBestRoute, IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho, ICMP_ECHO_REPLY, MIB_IPFORWARDROW,
 };
 use windows_sys::Win32::System::Performance::{
-    PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterValue,
-    PdhOpenQueryW, PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE,
+    PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
+    PdhGetFormattedCounterValue, PdhOpenQueryW, PDH_FMT_COUNTERVALUE, PDH_FMT_COUNTERVALUE_ITEM_W,
+    PDH_FMT_DOUBLE,
 };
 
 /// Cloudflare's public address, 1.1.1.1. Riot's servers are never pinged.
@@ -30,6 +33,9 @@ const PING_EVERY: Duration = Duration::from_secs(1);
 const PING_LIMIT_MS: u32 = 1000;
 /// A ping slower than this feels like lag in a game.
 const SLOW_PING_MS: u32 = 100;
+/// Some PCs report a fixed number that has nothing to do with the processor. While you
+/// play, a real one is always warmer than this.
+const REAL_CELSIUS: std::ops::Range<f64> = 40.0..130.0;
 
 /// Lost, or so slow that you would notice it.
 pub fn is_bad(ping: &Option<u32>) -> bool {
@@ -116,44 +122,50 @@ fn rest(stop: &AtomicBool, time: Duration) {
     }
 }
 
-// ---------------------------------------------------------------- CPU speed
+// ---------------------------------------------------------------- CPU speed and temperature
 
-struct CpuSpeed {
+struct Processor {
     query: isize,
     base_mhz: isize,
     percent: isize,
+    /// Kelvin, for every place that the PC measures. Not every PC has this.
+    kelvin: Option<isize>,
 }
 
-impl Drop for CpuSpeed {
+impl Drop for Processor {
     fn drop(&mut self) {
         unsafe { PdhCloseQuery(self.query) };
     }
 }
 
-impl CpuSpeed {
-    fn new() -> Option<CpuSpeed> {
+impl Processor {
+    fn new() -> Option<Processor> {
         unsafe {
             let mut query = 0;
             if PdhOpenQueryW(null(), 0, &mut query) != 0 {
                 return None;
             }
-            let mut speed = CpuSpeed {
+            let mut processor = Processor {
                 query,
                 base_mhz: 0,
                 percent: 0,
+                kelvin: None,
             };
             let add = |name: &str, counter: &mut isize| {
                 PdhAddEnglishCounterW(query, wide(name).as_ptr(), 0, counter) == 0
             };
             let ok = add(
                 "\\Processor Information(0,0)\\Processor Frequency",
-                &mut speed.base_mhz,
+                &mut processor.base_mhz,
             ) && add(
                 "\\Processor Information(_Total)\\% Processor Performance",
-                &mut speed.percent,
+                &mut processor.percent,
             );
+            let mut kelvin = 0;
+            let found = add("\\Thermal Zone Information(*)\\Temperature", &mut kelvin);
+            processor.kelvin = found.then_some(kelvin);
             PdhCollectQueryData(query);
-            ok.then_some(speed)
+            ok.then_some(processor)
         }
     }
 
@@ -161,14 +173,36 @@ impl CpuSpeed {
     fn mhz(&self) -> Option<f64> {
         let value = |counter: isize| unsafe {
             let mut v: PDH_FMT_COUNTERVALUE = std::mem::zeroed();
-            let status =
-                PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, std::ptr::null_mut(), &mut v);
+            let status = PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, null_mut(), &mut v);
             (status == 0 && v.CStatus <= 1).then_some(v.Anonymous.doubleValue)
         };
         if unsafe { PdhCollectQueryData(self.query) } != 0 {
             return None;
         }
         Some(value(self.base_mhz)? * value(self.percent)? / 100.0).filter(|mhz| *mhz > 0.0)
+    }
+
+    /// The hottest place, at the moment of the last call of `mhz`.
+    fn celsius(&self) -> Option<f64> {
+        let (mut bytes, mut count) = (0, 0);
+        let mut list: Vec<PDH_FMT_COUNTERVALUE_ITEM_W> = Vec::new();
+        // The first try only finds out how much room the list and its names need.
+        for _ in 0..2 {
+            list.reserve(bytes as usize / size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>() + 1);
+            let (kelvin, room) = (self.kelvin?, list.as_mut_ptr());
+            let status = unsafe {
+                PdhGetFormattedCounterArrayW(kelvin, PDH_FMT_DOUBLE, &mut bytes, &mut count, room)
+            };
+            if status == 0 {
+                unsafe { list.set_len(count as usize) };
+                let good = list.iter().filter(|place| place.FmtValue.CStatus <= 1);
+                return good
+                    .map(|place| unsafe { place.FmtValue.Anonymous.doubleValue } - 273.15)
+                    .filter(|celsius| REAL_CELSIUS.contains(celsius))
+                    .reduce(f64::max);
+            }
+        }
+        None
     }
 }
 
@@ -267,22 +301,26 @@ impl Monitor {
 }
 
 fn watch_counters(stop: &AtomicBool, game: &str) -> Record {
-    let speed = CpuSpeed::new();
+    let processor = Processor::new();
     let mut busy = Busy::default();
-    let mut mhz: Vec<f64> = Vec::new();
+    let (mut mhz, mut celsius): (Vec<f64>, Vec<f64>) = Default::default();
     let mut free_low = u32::MAX;
     busy.sample(procs::snapshot().unwrap_or_default());
     while !stop.load(Ordering::Relaxed) {
         rest(stop, COUNTER_EVERY);
-        mhz.extend(speed.as_ref().and_then(CpuSpeed::mhz));
+        mhz.extend(processor.as_ref().and_then(Processor::mhz));
+        celsius.extend(processor.as_ref().and_then(Processor::celsius));
         free_low = free_low.min(checks::memory().0 as u32);
         if let Some(now) = procs::snapshot() {
             busy.sample(now);
         }
     }
+    let average = |all: &[f64]| (all.iter().sum::<f64>() / all.len().max(1) as f64) as u32;
     Record {
-        cpu_mhz: (mhz.iter().sum::<f64>() / mhz.len().max(1) as f64) as u32,
+        cpu_mhz: average(&mhz),
         cpu_mhz_low: mhz.iter().copied().reduce(f64::min).unwrap_or(0.0) as u32,
+        temp: average(&celsius),
+        temp_high: celsius.iter().copied().fold(0.0, f64::max) as u32,
         free_mb_low: if free_low == u32::MAX { 0 } else { free_low },
         busiest: busy.top(game, thread::available_parallelism().map_or(1, |n| n.get())),
         ..Record::default()
@@ -329,11 +367,15 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_real_cpu_speed() {
-        let speed = CpuSpeed::new().expect("counters");
+    fn reads_a_real_cpu_speed_and_temperature() {
+        let processor = Processor::new().expect("counters");
         thread::sleep(Duration::from_millis(300));
-        let mhz = speed.mhz().expect("a value");
+        let mhz = processor.mhz().expect("a value");
         assert!((300.0..7000.0).contains(&mhz), "{mhz} MHz");
+        // GitHub's machines have no temperature.
+        let celsius = processor.celsius();
+        println!("{mhz:.0} MHz, {celsius:?} °C");
+        assert!(celsius.is_none_or(|c| REAL_CELSIUS.contains(&c)));
     }
 
     #[test]

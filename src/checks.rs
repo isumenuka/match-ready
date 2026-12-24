@@ -49,7 +49,8 @@ pub fn memory() -> (u64, u64) {
     }
 }
 
-fn plugged_in() -> Option<bool> {
+/// `None` when the PC has no battery.
+pub fn plugged_in() -> Option<bool> {
     unsafe {
         let mut p: SYSTEM_POWER_STATUS = std::mem::zeroed();
         if GetSystemPowerStatus(&mut p) == 0 {

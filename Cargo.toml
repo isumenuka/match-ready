@@ -1,6 +1,6 @@
 [package]
 name = "match-ready"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "Prepares the PC, starts VALORANT through the Riot Client, and reports how the game ran."
 license = "MIT"
@@ -26,8 +26,10 @@ features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Console",
+    "Win32_System_IO",
     "Win32_System_LibraryLoader",
     "Win32_System_Performance",
+    "Win32_System_Pipes",
     "Win32_System_Power",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
@@ -37,6 +39,15 @@ features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
+]
+
+# Only for cooling.rs, which needs COM. 0.58 uses the same prebuilt libraries as above.
+[dependencies.windows]
+version = "0.58"
+features = [
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Wmi",
 ]
 
 [build-dependencies]

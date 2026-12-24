@@ -15,8 +15,13 @@ pub struct Config {
     pub keep_priority: Vec<String>,
     /// Advise a restart, and reconnect Wi-Fi, when the PC has been on this long.
     pub long_uptime_hours: f64,
-    /// Set VALORANT's graphics to low before every game. Off until the user agrees to
-    /// the warning in the window. See gamefile.rs.
+    /// Switch the laptop's performance mode on for the game. See cooling.rs.
+    pub performance_mode: bool,
+    /// When the user changed something, as in `report::utc_now`. The report compares the
+    /// games before and after the newest one.
+    pub changes: Vec<String>,
+    /// Version 1.0 could set VALORANT's graphics to low. If this is on, the old graphics
+    /// have to come back. See gamefile.rs.
     pub low_graphics: bool,
 }
 
@@ -37,6 +42,8 @@ impl Default for Config {
             force_close: false,
             keep_priority: keep.map(String::from).to_vec(),
             long_uptime_hours: 12.0,
+            performance_mode: false,
+            changes: Vec::new(),
             low_graphics: false,
         }
     }
@@ -114,10 +121,11 @@ mod tests {
     }
 
     #[test]
-    fn low_graphics_is_off_until_chosen_and_then_stays_on() {
-        assert!(!Config::default().low_graphics);
+    fn performance_mode_is_off_until_chosen_and_low_graphics_is_remembered() {
         let old = r#"{"close":[],"force_close":false,"low_graphics":true}"#;
-        assert!(serde_json::from_str::<Config>(old).unwrap().low_graphics);
+        let config: Config = serde_json::from_str(old).unwrap();
+        assert!(config.low_graphics && !config.performance_mode && config.changes.is_empty());
+        assert!(!Config::default().low_graphics && !Config::default().performance_mode);
     }
 
     #[test]

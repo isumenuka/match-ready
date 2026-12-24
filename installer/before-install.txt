@@ -2,7 +2,8 @@ Match Ready gets your PC ready, then starts VALORANT through the Riot Client.
 
 - It is free and open source, and it uploads nothing.
 - It cannot promise more FPS, and it cannot promise that you will never be banned.
-- "Low graphics" is switched off. It changes one of VALORANT's settings files. Read the warning before you switch it on.
+- "Performance mode" is switched off. On some Dell and Alienware laptops it can make the processor faster and the fans loud. If you switch it on, Windows asks for administrator rights before every game.
+- "Low graphics" from version 1.0 is gone, because it did not help. If you used it, your old graphics come back when you open this version while VALORANT is closed.
 - To remove everything: Windows Settings > Apps > Match Ready > Uninstall.
 
 Match Ready isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

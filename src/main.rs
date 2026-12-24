@@ -2,14 +2,14 @@
 //! from the outside, puts everything back, and shows how the game ran.
 //!
 //! It never opens, changes or reads the game, the Riot Client or Vanguard. See guard.rs.
-//! The one thing it changes, if you want that, is six lines in the game's settings file
-//! while the game is closed. See gamefile.rs.
+//! If you want that, it also switches the laptop's performance mode on. See cooling.rs.
 
 #![windows_subsystem = "windows"]
 
 mod apps;
 mod checks;
 mod config;
+mod cooling;
 mod gamefile;
 mod guard;
 mod launch;
@@ -29,16 +29,21 @@ const USAGE: &str = "\
 match-ready                    open the window
 match-ready --dry-run          say what would happen, change nothing
 match-ready --report           numbers from VALORANT's own logs
-match-ready --low-graphics     set VALORANT's graphics to low and lock its settings file
-match-ready --normal-graphics  bring your old graphics back and unlock the file
+match-ready --normal-graphics  undo what version 1.0 did to your graphics
 match-ready --prepare-uninstall  the same for the uninstaller, which reads the exit code
 match-ready --stand-in <exe>   full run with another program instead of VALORANT
     --close <name.exe>  --lower <name.exe>  --force  --reconnect-wifi
-    --low-graphics            also change VALORANT's settings file
+    --performance             also switch the laptop's performance mode on
     --window                  use the window, with its own choices (goes last)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // This one runs as administrator, so it comes first and does nothing else.
+    if let [flag, name] = &args[..] {
+        if flag == cooling::HELPER {
+            return cooling::help(name);
+        }
+    }
     let moved = config::move_old_folder();
     if args.is_empty() {
         return match moved.and_then(|()| ui::run(None)) {
@@ -64,8 +69,7 @@ fn main() -> ExitCode {
     finish(match args[0].as_str() {
         "--dry-run" => dry_run(),
         "--report" => report::print_all(),
-        "--low-graphics" => set_graphics(true),
-        "--normal-graphics" => set_graphics(false),
+        "--normal-graphics" => normal_graphics(),
         "--stand-in" => stand_in(&args[1..]),
         _ => Err(USAGE.into()),
     })
@@ -110,18 +114,16 @@ fn dry_run() -> Result<(), String> {
     Ok(())
 }
 
-/// Changes the settings file now, and remembers the choice for the next game.
-fn set_graphics(low: bool) -> Result<(), String> {
-    let text = match low {
-        true => gamefile::apply()?.text(),
-        false => match gamefile::undo()? {
+fn normal_graphics() -> Result<(), String> {
+    println!(
+        "{}",
+        match gamefile::undo()? {
             0 => "There was nothing to bring back.",
             _ => "Your old graphics are back and the file is unlocked.",
-        },
-    };
-    println!("{text}");
+        }
+    );
     let mut config = config::load();
-    config.low_graphics = low;
+    config.low_graphics = false;
     config::save(&config)
 }
 
@@ -148,7 +150,7 @@ fn stand_in(args: &[String]) -> Result<(), String> {
             "--lower" => job.lower.push(name()?),
             "--force" => job.force = true,
             "--reconnect-wifi" => job.reconnect_wifi = true,
-            "--low-graphics" => job.low_graphics = true,
+            "--performance" => job.performance = true,
             "--window" => return ui::run(Some(job)),
             _ => return Err(USAGE.into()),
         }
@@ -159,18 +161,26 @@ fn stand_in(args: &[String]) -> Result<(), String> {
     })?;
     println!("{}", done.message);
     if let Some(m) = done.measured {
+        let game = launch::game_name(job.stand_in.as_deref());
+        if let Err(why) = launch::save_session(&m, &game) {
+            println!("Not in the report yet: {why}");
+        }
         println!(
             "Lost or slow pings: router {}/{}, internet {}/{}\nCPU {} MHz, lowest {} MHz\n\
-             Least free RAM {} MB\nBusiest: {}\nWi-Fi reconnected: {}",
+             Temperature {} °C, highest {} °C\nLeast free RAM {} MB\nBusiest: {}\n\
+             Wi-Fi reconnected: {}\nPerformance mode: {}",
             m.router_bad,
             m.router_sent,
             m.internet_bad,
             m.internet_sent,
             m.cpu_mhz,
             m.cpu_mhz_low,
+            m.temp,
+            m.temp_high,
             m.free_mb_low,
             m.busiest,
-            m.wifi_reconnected
+            m.wifi_reconnected,
+            m.performance
         );
     }
     Ok(())

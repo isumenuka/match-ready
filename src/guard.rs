@@ -281,6 +281,26 @@ mod tests {
         }
     }
 
+    /// Only one file may ask for administrator rights or talk to the laptop's firmware.
+    #[test]
+    fn only_cooling_uses_administrator_rights() {
+        let words = [
+            concat!("run", "as"),
+            concat!("AWCC", "WmiMethod"),
+            concat!("IWbem", "Services"),
+            concat!("CreateNamed", "PipeW"),
+        ];
+        for (file, text) in sources() {
+            for word in words {
+                assert_eq!(
+                    text.contains(word),
+                    file == "cooling.rs",
+                    "{word} in {file}"
+                );
+            }
+        }
+    }
+
     /// Name and text of every source file.
     fn sources() -> Vec<(String, String)> {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
