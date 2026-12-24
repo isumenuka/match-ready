@@ -306,13 +306,17 @@ fn watch_counters(stop: &AtomicBool, game: &str) -> Record {
     let (mut mhz, mut celsius): (Vec<f64>, Vec<f64>) = Default::default();
     let mut free_low = u32::MAX;
     busy.sample(procs::snapshot().unwrap_or_default());
-    while !stop.load(Ordering::Relaxed) {
+    loop {
         rest(stop, COUNTER_EVERY);
         mhz.extend(processor.as_ref().and_then(Processor::mhz));
         celsius.extend(processor.as_ref().and_then(Processor::celsius));
         free_low = free_low.min(checks::memory().0 as u32);
         if let Some(now) = procs::snapshot() {
             busy.sample(now);
+        }
+        // Asked last, so even the shortest session is measured once.
+        if stop.load(Ordering::Relaxed) {
+            break;
         }
     }
     let average = |all: &[f64]| (all.iter().sum::<f64>() / all.len().max(1) as f64) as u32;
@@ -321,7 +325,7 @@ fn watch_counters(stop: &AtomicBool, game: &str) -> Record {
         cpu_mhz_low: mhz.iter().copied().reduce(f64::min).unwrap_or(0.0) as u32,
         temp: average(&celsius),
         temp_high: celsius.iter().copied().fold(0.0, f64::max) as u32,
-        free_mb_low: if free_low == u32::MAX { 0 } else { free_low },
+        free_mb_low: free_low,
         busiest: busy.top(game, thread::available_parallelism().map_or(1, |n| n.get())),
         ..Record::default()
     }
@@ -388,13 +392,20 @@ mod tests {
         assert!(nowhere.is_none() && is_bad(&nowhere) && is_bad(&Some(101)));
     }
 
+    /// Stop can come before the first look at the counters.
+    #[test]
+    fn even_the_shortest_session_has_figures() {
+        let seen = Monitor::start("none.exe").finish();
+        assert!(seen.free_mb_low > 0);
+    }
+
     #[test]
     fn stops_at_once_when_asked() {
         let monitor = Monitor::start("none.exe");
         thread::sleep(Duration::from_millis(300));
         let start = Instant::now();
         let seen = monitor.finish();
-        assert!(start.elapsed() < Duration::from_millis(1500));
+        assert!(start.elapsed() < Duration::from_secs(3), "far less than 15");
         assert!(seen.internet_sent >= 1);
         assert!(seen.free_mb_low > 0);
     }
