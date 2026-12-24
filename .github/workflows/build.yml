@@ -36,7 +36,11 @@ jobs:
 
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - name: Test
+        run: |
+          # GitHub starts this with a low priority, and the tests look at priorities.
+          (Get-Process -Id $PID).PriorityClass = "Normal"
+          cargo test --locked
       - run: cargo build --locked --release
 
       - name: Make the installer
