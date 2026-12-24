@@ -1,0 +1,59 @@
+[2026.12.23-17.05.30:052][  0]LogMemory: Physical Memory: 6642.78 MB used,  902.72 MB free, 7545.50 MB total
+[2026.12.23-17.05.44:283][180]LogGameFlowStateManager: [PlatformTime: 3844.101868] Transitioning from Initialization to TransitionToMainMenu
+[2026.12.23-17.09.39:213][784]LogGameFlowStateManager: [PlatformTime: 4079.032089] Broadcasting state changed to InGame
+[2026.12.23-17.17.06:526][720]LogAresNetDriver: Warning: [Client] Burst Loss Detected!  17 packets dropped this second (>= 3)
+[2026.12.23-17.17.07:574][905]LogAresNetDriver: Warning: Burst Loss no longer detected.
+[2026.12.23-17.18.40:826][453]LogClientPerRoundTelemetryComponent: End of Round Perf statistics
+	Round 18 Performance:
+		Avg.Frametime (ms): 7.88
+		Total Frames: 12110
+		Game Thread Frames Under 1 fps: 0
+		Game Thread Frames Over 1 fps: 1
+		Game Thread Frames Over 10 fps: 0
+		Game Thread Frames Over 15 fps: 1
+		Game Thread Frames Over 30 fps: 36
+		Game Thread Frames Over 60 fps: 3595
+		Game Thread Frames Over 120 fps: 4510
+		Game Thread Frames Over 144 fps: 3967
+[2026.12.23-17.18.40:826][453]LogClientPerRoundTelemetryComponent: 
+		Avg. Engine Latency (ms): 10.07
+		Engine Latency Frames Over 30fps: 21
+		Work Frames Over 30fps: 12
+[2026.12.23-17.18.40:827][453]LogClientPerRoundTelemetryComponent: 
+		Total Time(secs): 95.42
+		Valorant CPU Util(mean): 440.28
+		GPU Time(mean): 1.25
+		GPU Frames Over 30fps: 5
+		RHI: D3D11
+[2026.12.23-17.18.55:000][100]LogClientPerRoundTelemetryComponent: End of Round Perf statistics
+		Avg.Frametime (ms): 9.00
+		Total Frames: 1333
+		Game Thread Frames Over 30 fps: 50
+		Total Time(secs): 12.00
+		GPU Time(mean): 9.00
+		RHI: D3D11
+[2026.12.23-17.19.00:644][689]LogClientPerRoundTelemetryComponent: End of Round Perf statistics
+		Avg.Frametime (ms): 8.30
+		Total Frames: 10093
+		Game Thread Frames Under 1 fps: 0
+		Game Thread Frames Over 1 fps: 1
+		Game Thread Frames Over 10 fps: 1
+		Game Thread Frames Over 15 fps: 4
+		Game Thread Frames Over 30 fps: 20
+		Game Thread Frames Over 60 fps: 8652
+		Total Time(secs): 83.73
+		GPU Time(mean): 1.75
+		RHI: D3D11
+[2026.12.23-17.19.07:407][ 17]LogAresNetDriver: Warning: [Client] Burst Loss Detected!  5 packets dropped this second (>= 3)
+[2026.12.23-17.19.07:656][ 71]LogGameFlowStateManager: [PlatformTime: 4647.475388] Transitioning from InGame to TransitionToMainMenu
+[2026.12.23-17.19.10:493][276]LogAresNetDriver: Printing NetDriver Stats
+UAresNetDriver Lifetime Stats:
+  ->       TotalLifetime: 576.73s
+  ->      InTotalPackets: 65249
+  ->  InTotalPacketsLost: 32 (0.05%)
+  -> InOutOfOrderPackets: 0 (0.00%)
+[2026.12.23-17.25.10:493][276]LogAresNetDriver: Printing NetDriver Stats
+UAresNetDriver Lifetime Stats:
+  ->       TotalLifetime: 42.00s
+  ->      InTotalPackets: 4000
+  ->  InTotalPacketsLost: 900 (18.37%)

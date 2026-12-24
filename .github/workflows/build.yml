@@ -1,0 +1,83 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  RUST: 1.100.1-x86_64-pc-windows-gnu
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install $env:RUST --profile minimal --component rustfmt,clippy --no-self-update
+          "RUSTUP_TOOLCHAIN=$env:RUST" >> $env:GITHUB_ENV
+
+      - name: Read the version
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json).packages[0].version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "The tag $env:GITHUB_REF_NAME does not match version $version in Cargo.toml."
+          }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+
+      - name: Make the installer
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$env:VERSION" installer\match-ready.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup failed.' }
+          $hash = (Get-FileHash target\installer\MatchReady-Setup.exe).Hash.ToLower()
+          "$hash  MatchReady-Setup.exe" | Out-File target\installer\MatchReady-Setup.exe.sha256 -Encoding ascii
+
+      - name: Install, use, update and uninstall it
+        run: ./installer/test-install.ps1 -Setup "$PWD\target\installer\MatchReady-Setup.exe" -Version $env:VERSION -Pictures "$PWD\target\pictures"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: target/installer/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures
+          path: target/pictures/
+          retention-days: 7
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: installer
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: installer/MatchReady-Setup.exe
+      # A person checks the draft and publishes it by hand.
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Match Ready ${GITHUB_REF_NAME#v}" --notes "The text is added before this release is published." installer/*
+        env:
+          GH_TOKEN: ${{ github.token }}
