@@ -409,12 +409,14 @@ pub fn loss_by_uptime(all: &[Record]) -> Option<(f64, f64)> {
 
 /// Where does lag come from: before the router (Wi-Fi) or after it?
 pub fn weak_spot(r: &Record) -> String {
-    if r.router_sent < 120 || r.internet_sent < 120 {
+    // No answer at all means that pings are blocked, not that the line is bad.
+    let router_answers = r.router_bad < r.router_sent;
+    if r.router_sent < 120 || r.internet_sent < 120 || r.internet_bad >= r.internet_sent {
         return "Not enough ping data to say where lag comes from.".into();
     }
     let many = |bad: u32, sent: u32| bad >= 5 && bad as f64 / sent as f64 >= 0.003;
     let share = |bad: u32, sent: u32| format!("{bad} of {sent} pings were lost or slow");
-    if many(r.router_bad, r.router_sent) {
+    if router_answers && many(r.router_bad, r.router_sent) {
         format!(
             "Weak spot: the link from this PC to your router. {}. A LAN cable helps most.",
             share(r.router_bad, r.router_sent)
@@ -697,5 +699,8 @@ mod tests {
         assert!(r(1800, 0, 1800, 9).contains("behind your router. 9 of 1800"));
         assert!(r(1800, 1, 1800, 2).contains("fine: only 2 of 1800"));
         assert!(r(50, 5, 50, 5).starts_with("Not enough"));
+        assert!(r(1800, 1800, 1800, 2).contains("fine: only 2 of 1800"));
+        assert!(r(1800, 1800, 1800, 9).contains("behind your router. 9 of 1800"));
+        assert!(r(1800, 0, 1800, 1800).starts_with("Not enough"));
     }
 }

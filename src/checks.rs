@@ -134,12 +134,13 @@ fn ping_line() -> Line {
             let (Some(address), Some(p)) = (address, Pinger::new()) else {
                 return Vec::new();
             };
-            (0..20)
-                .map(|_| {
-                    thread::sleep(Duration::from_millis(50));
-                    p.ping(address)
-                })
-                .collect()
+            let mut pings = Vec::new();
+            // Some networks never answer pings. Three tries are enough to see that.
+            while pings.len() < 20 && (pings.len() < 3 || pings.iter().any(Option::is_some)) {
+                thread::sleep(Duration::from_millis(50));
+                pings.push(p.ping(address));
+            }
+            pings
         })
     };
     // Both at once, so the window is ready in about a second.
@@ -164,7 +165,7 @@ fn describe_pings(near: &[Option<u32>], far: &[Option<u32>]) -> Line {
     let text = format!("Ping: router {}, internet {}.", show(near), show(far));
     if typical(far).is_none() {
         warn(text + " Check your internet connection.")
-    } else if bad(near) > 0 {
+    } else if typical(near).is_some() && bad(near) > 0 {
         warn(format!(
             "{text} {} of {} router pings were lost or slow. That points to this PC's Wi-Fi or cable.",
             bad(near),
@@ -198,6 +199,8 @@ mod tests {
             assert!(!near.ok && near.text.contains("1 of 3 router pings"));
         }
         assert!(!describe_pings(&ok, &[None, None]).ok);
+        // Many routers ignore pings. That is not a problem of the Wi-Fi.
+        assert!(describe_pings(&[None, None, None], &ok).ok);
         assert!(!describe_pings(&[], &[]).ok);
     }
 

@@ -117,9 +117,15 @@ impl Wifi {
     }
 
     /// Drops the connection and joins the same saved network again.
-    /// Returns how many seconds it took until the router answered.
+    /// Returns how many seconds it took until the network was usable.
     pub fn reconnect(&self) -> Result<f64, String> {
         let info = self.info().ok_or("Wi-Fi is not connected.")?;
+        // Some routers never answer pings. Then a route to the internet has to do.
+        let pings = router_answers();
+        let ready = || match pings {
+            true => router_answers(),
+            false => monitor::router().is_some(),
+        };
         let start = Instant::now();
         let status = unsafe { WlanDisconnect(self.client, &self.adapter, null()) };
         if status != 0 {
@@ -138,7 +144,7 @@ impl Wifi {
             let status = unsafe { WlanConnect(self.client, &self.adapter, &same_network, null()) };
             if status == 0
                 && wait_until(Duration::from_secs(12), || self.info().is_some())
-                && wait_until(Duration::from_secs(12), router_answers)
+                && wait_until(Duration::from_secs(12), ready)
             {
                 return Ok(start.elapsed().as_secs_f64());
             }
