@@ -3,6 +3,7 @@
 use crate::apps::{self, wide, App};
 use crate::checks::{self, Line};
 use crate::config::{self, Config};
+use crate::cooling;
 use crate::gamefile;
 use crate::launch::{self, Done, Event, Job};
 use crate::report::{self, Record};
@@ -42,27 +43,30 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 const CLASS: windows_sys::core::PCWSTR = w!("MatchReadyWindow");
 const STYLE: WINDOW_STYLE = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 /// Size of the inside of the window at 100% scaling.
-const SIZE: (i32, i32) = (860, 572);
+const SIZE: (i32, i32) = (860, 616);
 
 /// Shows "&" in a label as it is.
 const SS_NOPREFIX: u32 = 0x80;
 
 const ID_GO: usize = 1; // also what the Enter key presses
 const ID_REFRESH: usize = 11;
-const ID_LOW: usize = 12;
+const ID_PERFORMANCE: usize = 12;
 const ID_ABOUT: usize = 13;
+const ID_CHANGED: usize = 14;
 
 const RIOT_NOTICE: &str = "Match Ready isn't endorsed by Riot Games and doesn't reflect the views or \
 opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. \
 Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.";
-const LOW_WARNING: &str = "This changes six quality lines in VALORANT's own settings file and locks \
-the file, so the game cannot change them back.\n\n\
-Riot has no rule that clearly allows this. Its terms forbid changing its services, so there is a \
-risk for your account, up to a ban. The gain may also be small.\n\n\
-The safe way is to choose low graphics in VALORANT's own video settings.\n\n\
-While the file is locked, VALORANT cannot save changes to resolution, fullscreen or VSync. Untick the \
-box to get your old graphics back.\n\n\
-Do you want to switch it on anyway?";
+const ABOUT_PERFORMANCE: &str = "Performance mode is the laptop's own mode for games. The processor \
+gets faster, and the fans get loud.\n\n\
+Only an administrator may switch it, so Windows asks you before every game. Please choose Yes there. \
+Windows shows \"Unknown publisher\", because this app is not signed.\n\n\
+When you close the game, the old mode comes back. The PC may stand still for a second when the mode \
+switches.\n\n\
+It does not touch VALORANT. Still, nobody can promise that there is no risk for your account.";
+const ABOUT_CHANGE: &str = "Start a new comparison now?\n\n\
+Do this after you changed a game setting, the Wi-Fi or a part of the PC. Your games until now become \
+\"Before\", and your next games count as \"Since change\".";
 
 const MSG_STATUS: u32 = WM_APP + 1;
 const MSG_CHECKS: u32 = WM_APP + 2;
@@ -70,6 +74,7 @@ const MSG_APPS: u32 = WM_APP + 3;
 const MSG_HISTORY: u32 = WM_APP + 4;
 const MSG_PLAYING: u32 = WM_APP + 5;
 const MSG_DONE: u32 = WM_APP + 6;
+const MSG_PERFORMANCE: u32 = WM_APP + 7;
 
 const GREEN: u32 = rgb(0x1B, 0x7F, 0x3B);
 const AMBER: u32 = rgb(0xA3, 0x4A, 0x00);
@@ -143,8 +148,9 @@ struct Ui {
     list_title: HWND,
     list: HWND,
     force: HWND,
-    low: HWND,
+    performance: HWND,
     report_title: HWND,
+    changed: HWND,
     report: HWND,
     notes: HWND,
     go: HWND,
@@ -153,6 +159,7 @@ struct Ui {
     fonts: RefCell<Fonts>,
     lines: RefCell<Vec<Line>>,
     apps: RefCell<Vec<App>>,
+    history: RefCell<Vec<Record>>,
     config: RefCell<Config>,
     /// Set in a test: what to start instead of VALORANT.
     practice: Option<Job>,
@@ -208,9 +215,12 @@ pub fn run(practice: Option<Job>) -> Result<(), String> {
         let ui: &'static Ui = Box::leak(Box::new(Ui::new(window, practice)));
         SetWindowLongPtrW(window, GWLP_USERDATA, ui as *const Ui as isize);
         ui.apply_scale();
-        ui.show_history(&report::load_history());
+        ui.show_history(report::load_history());
         ShowWindow(window, SW_SHOWNORMAL);
+        ui.end_low_graphics();
         ui.reload();
+        let post = Post(window as isize);
+        thread::spawn(move || post.send(MSG_PERFORMANCE, cooling::available()));
 
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
@@ -270,7 +280,8 @@ unsafe extern "system" fn on_message(
     match msg {
         WM_COMMAND if wparam == ID_GO => ui.go(),
         WM_COMMAND if wparam == ID_REFRESH => ui.reload(),
-        WM_COMMAND if wparam == ID_LOW => ui.graphics_clicked(),
+        WM_COMMAND if wparam == ID_PERFORMANCE => ui.performance_clicked(),
+        WM_COMMAND if wparam == ID_CHANGED => ui.changed(),
         WM_COMMAND if wparam == ID_ABOUT => ui.about(),
         WM_CTLCOLORSTATIC => return ui.text_color(wparam as HDC, lparam as HWND),
         WM_DPICHANGED => {
@@ -289,7 +300,8 @@ unsafe extern "system" fn on_message(
         MSG_STATUS => set_text(ui.status, &take::<String>(lparam)),
         MSG_CHECKS => ui.show_checks(take(lparam)),
         MSG_APPS => ui.show_apps(take(lparam)),
-        MSG_HISTORY => ui.show_history(&take::<Vec<Record>>(lparam)),
+        MSG_HISTORY => ui.show_history(take(lparam)),
+        MSG_PERFORMANCE => show(ui.performance, take(lparam)),
         MSG_PLAYING => {
             take::<()>(lparam);
             ShowWindow(window, SW_MINIMIZE);
@@ -304,6 +316,10 @@ unsafe extern "system" fn on_message(
 
 fn set_text(control: HWND, text: &str) {
     unsafe { SetWindowTextW(control, wide(text).as_ptr()) };
+}
+
+fn show(control: HWND, on: bool) {
+    unsafe { ShowWindow(control, if on { SW_SHOWNA } else { SW_HIDE }) };
 }
 
 fn enable(control: HWND, on: bool) {
@@ -359,12 +375,13 @@ impl Ui {
                 BS_AUTOCHECKBOX,
                 10,
             ),
-            low: button(
-                "Low graphics in VALORANT (locks its settings file)",
+            performance: button(
+                "Performance mode: faster, loud fans, Windows asks first",
                 BS_AUTOCHECKBOX,
-                ID_LOW,
+                ID_PERFORMANCE,
             ),
             report_title: label("Did it help?"),
+            changed: button("I changed something", BS_PUSHBUTTON, ID_CHANGED),
             report: table(),
             notes: label(""),
             go: button("Boost && Play", BS_DEFPUSHBUTTON, ID_GO),
@@ -373,6 +390,7 @@ impl Ui {
             fonts: RefCell::new(Fonts::new(96)),
             lines: RefCell::default(),
             apps: RefCell::default(),
+            history: RefCell::default(),
             stop: Arc::default(),
             running: Cell::new(false),
             closing: Cell::new(false),
@@ -391,11 +409,12 @@ impl Ui {
                 SetWindowTheme(list, w!("Explorer"), null());
             }
             add_columns(ui.list, &["Program", "RAM"]);
-            add_columns(ui.report, &["", "Last game", "With app", "Without"]);
+            add_columns(ui.report, &["", "Last game", "Since change", "Before"]);
         }
         set_checked(ui.force, ui.config.borrow().force_close);
-        set_checked(ui.low, ui.config.borrow().low_graphics);
-        enable(ui.low, ui.may_change_graphics());
+        set_checked(ui.performance, ui.config.borrow().performance_mode);
+        enable(ui.performance, ui.may_use_performance());
+        show(ui.performance, false); // until it is known that this PC has it
         ui
     }
 
@@ -411,27 +430,28 @@ impl Ui {
         let (left, right, half, full) = (16, 438, 406, 828);
         put(self.checks_title, fonts.bold, left, 12, half, 20);
         put(self.about, fonts.normal, 768, 6, 76, 26);
-        put(self.notice, fonts.normal, left, 528, full, 36);
+        put(self.notice, fonts.normal, left, 572, full, 36);
         for (i, line) in self.checks.iter().enumerate() {
             put(*line, fonts.normal, left, 34 + 20 * i as i32, full, 19);
         }
         put(self.list_title, fonts.bold, left, 146, half, 20);
-        put(self.list, fonts.normal, left, 168, half, 216);
-        put(self.force, fonts.normal, left, 390, half, 22);
-        put(self.report_title, fonts.bold, right, 146, half, 20);
-        put(self.low, fonts.normal, left, 414, half, 22);
+        put(self.list, fonts.normal, left, 168, half, 260);
+        put(self.force, fonts.normal, left, 434, half, 22);
+        put(self.performance, fonts.normal, left, 458, half, 22);
+        put(self.report_title, fonts.bold, right, 146, 240, 20);
+        put(self.changed, fonts.normal, 694, 138, 150, 26);
         put(self.report, fonts.normal, right, 168, half, 162);
-        put(self.notes, fonts.normal, right, 336, half, 100);
-        put(self.go, fonts.big, left, 454, 220, 58);
-        put(self.refresh, fonts.normal, 246, 454, 110, 58);
-        put(self.status, fonts.normal, 372, 454, 472, 62);
+        put(self.notes, fonts.normal, right, 336, half, 146);
+        put(self.go, fonts.big, left, 498, 220, 58);
+        put(self.refresh, fonts.normal, 246, 498, 110, 58);
+        put(self.status, fonts.normal, 372, 498, 472, 62);
         let columns = |list: HWND, widths: &[i32]| {
             for (i, width) in widths.iter().enumerate() {
                 unsafe { SendMessageW(list, LVM_SETCOLUMNWIDTH, i, s(*width) as LPARAM) };
             }
         };
         columns(self.list, &[298, 84]);
-        columns(self.report, &[156, 82, 82, 80]);
+        columns(self.report, &[148, 78, 92, 82]);
         self.fonts.replace(fonts);
         unsafe { InvalidateRect(self.window, null(), 1) };
     }
@@ -456,9 +476,9 @@ impl Ui {
         self.remember_choices();
         enable(self.refresh, false);
         let post = Post(self.window as isize);
-        let long = self.config.borrow().long_uptime_hours;
+        let (long, game) = (self.config.borrow().long_uptime_hours, self.game());
         thread::spawn(move || {
-            let history = report::update_history(None).unwrap_or_else(|_| report::load_history());
+            let history = report::update_history(&game).unwrap_or_else(|_| report::load_history());
             let lines = checks::run(long, &history);
             post.send(MSG_HISTORY, history);
             post.send(MSG_CHECKS, lines);
@@ -490,8 +510,15 @@ impl Ui {
         self.apps.replace(apps);
     }
 
-    fn show_history(&self, history: &[Record]) {
-        let view = report::view(history);
+    /// File name of the game, or of the program that plays its part.
+    fn game(&self) -> String {
+        let practice = self.practice.as_ref();
+        launch::game_name(practice.and_then(|job| job.stand_in.as_deref()))
+    }
+
+    fn show_history(&self, history: Vec<Record>) {
+        let view = report::view(&history, &self.config.borrow().changes);
+        self.history.replace(history);
         unsafe { SendMessageW(self.report, LVM_DELETEALLITEMS, 0, 0) };
         for (row, texts) in view.rows.iter().enumerate() {
             add_row(self.report, row, &texts.each_ref().map(String::as_str));
@@ -511,7 +538,7 @@ impl Ui {
             }
         }
         config.force_close = is_checked(self.force);
-        config.low_graphics = is_checked(self.low);
+        config.performance_mode = is_checked(self.performance);
         config.close.sort();
         if *config != before {
             if let Err(why) = config::save(&config) {
@@ -520,32 +547,62 @@ impl Ui {
         }
     }
 
-    /// A practice run leaves VALORANT's file alone, unless it was told to use it.
-    fn may_change_graphics(&self) -> bool {
-        self.practice.as_ref().is_none_or(|job| job.low_graphics)
+    /// A practice run leaves performance mode alone, unless it was told to use it.
+    fn may_use_performance(&self) -> bool {
+        self.practice.as_ref().is_none_or(|job| job.performance)
     }
 
-    /// Ticked: the file is changed at the next start of the game, and at every start
-    /// after that. Not ticked: the old values come back right away.
-    fn graphics_clicked(&self) {
-        let agreed = || self.ask(LOW_WARNING, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
-        let text = if is_checked(self.low) && !agreed() {
-            set_checked(self.low, false);
-            "Low graphics stays off.".into()
-        } else if is_checked(self.low) {
-            "Boost & Play will set the graphics to low and lock the settings file.".into()
-        } else {
-            match gamefile::undo() {
-                Ok(0) => "Boost & Play will leave your graphics settings alone.".into(),
-                Ok(_) => "Your old graphics are back, and VALORANT can save its settings.".into(),
-                Err(why) => {
-                    set_checked(self.low, true);
-                    format!("Not changed. {why}")
-                }
+    fn performance_clicked(&self) {
+        let on = is_checked(self.performance);
+        if on && self.ask(ABOUT_PERFORMANCE, MB_OKCANCEL | MB_ICONINFORMATION) != IDOK {
+            set_checked(self.performance, false);
+        }
+        self.remember_choices();
+    }
+
+    /// The user changed something about the PC or the game and wants to see if it helps.
+    fn changed(&self) {
+        if self.ask(ABOUT_CHANGE, MB_YESNO | MB_ICONQUESTION) != IDYES {
+            return;
+        }
+        let history = self.history.take();
+        let now = report::utc_now();
+        report::mark_change(&mut self.config.borrow_mut().changes, &history, now);
+        let saved = config::save(&self.config.borrow());
+        self.show_history(history);
+        set_text(
+            self.status,
+            &match saved {
+                Ok(()) => "New comparison started. Play three games, then look here again.".into(),
+                Err(why) => why,
+            },
+        );
+    }
+
+    /// "Low graphics" from version 1.0 is gone, because the numbers showed no gain. Whoever
+    /// used it gets the old values back.
+    fn end_low_graphics(&self) {
+        let used = self.config.borrow().low_graphics || gamefile::is_changed();
+        if !used || self.practice.is_some() {
+            return;
+        }
+        let text = match gamefile::undo() {
+            Ok(_) => {
+                self.config.borrow_mut().low_graphics = false;
+                let saved = config::save(&self.config.borrow());
+                saved.err().unwrap_or_else(|| {
+                    "\"Low graphics\" was removed from this app, because it did not make the game \
+                     faster. Your old graphics are back. You can still choose low graphics in \
+                     VALORANT's own video settings."
+                        .into()
+                })
             }
+            Err(why) => format!(
+                "\"Low graphics\" was removed from this app, but your old graphics are not back \
+                 yet. {why} The app tries again when you open it the next time."
+            ),
         };
         set_text(self.status, &text);
-        self.remember_choices();
     }
 
     fn about(&self) {
@@ -574,24 +631,35 @@ impl Ui {
         let (shown, practice) = (self.apps.borrow().clone(), self.practice.clone());
         self.stop.store(false, Ordering::Relaxed);
         self.set_running(true);
-        let (post, stop) = (Post(self.window as isize), self.stop.clone());
+        let (window, game) = (self.window as isize, self.game());
+        let (post, stop) = (Post(window), self.stop.clone());
         let play = move || -> Result<Done, String> {
             let open = apps::list();
             // Pressed before the list was on screen? Then the remembered ticks count.
             let shown = if shown.is_empty() { &open } else { &shown };
             let mut job = launch::plan(&config, shown, &open, checks::uptime_hours());
+            job.window = window;
             if let Some(practice) = practice {
                 job.stand_in = practice.stand_in;
-                job.low_graphics &= practice.low_graphics;
+                job.performance &= practice.performance;
             }
             let mut done = launch::run(&job, &stop, &|event| match event {
                 Event::Status(text) => post.send(MSG_STATUS, text),
                 Event::GameStarted => post.send(MSG_PLAYING, ()),
             })?;
-            if done.measured.is_some() && job.stand_in.is_none() {
-                match launch::save_session(&done) {
+            if let Some(measured) = &done.measured {
+                match launch::save_session(measured, &game) {
                     Ok(history) => post.send(MSG_HISTORY, history),
-                    Err(why) => done.message += &format!(" No report: {why}"),
+                    Err(why) => {
+                        done.message += &format!(" {why}");
+                        thread::spawn(move || {
+                            if let Ok(history) = launch::report_later(&game) {
+                                post.send(MSG_HISTORY, history);
+                                let text = "The game is closed, and the report is ready.";
+                                post.send(MSG_STATUS, text.to_string());
+                            }
+                        });
+                    }
                 }
             }
             Ok(done)
@@ -606,12 +674,12 @@ impl Ui {
 
     fn set_running(&self, on: bool) {
         self.running.set(on);
-        set_text(self.go, if on { "Stop" } else { "Boost && Play" });
+        set_text(self.go, if on { "Stop early" } else { "Boost && Play" });
         enable(self.go, true);
-        for control in [self.list, self.force, self.refresh] {
+        for control in [self.list, self.force, self.refresh, self.changed] {
             enable(control, !on);
         }
-        enable(self.low, !on && self.may_change_graphics());
+        enable(self.performance, !on && self.may_use_performance());
     }
 
     fn finished(&self, result: Result<Done, String>) {

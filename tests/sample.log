@@ -17,6 +17,7 @@
 		Game Thread Frames Over 144 fps: 3967
 [2026.12.23-17.18.40:826][453]LogClientPerRoundTelemetryComponent: 
 		Avg. Engine Latency (ms): 10.07
+		Avg. Work (ms): 8.10
 		Engine Latency Frames Over 30fps: 21
 		Work Frames Over 30fps: 12
 [2026.12.23-17.18.40:827][453]LogClientPerRoundTelemetryComponent: 
@@ -29,6 +30,7 @@
 		Avg.Frametime (ms): 9.00
 		Total Frames: 1333
 		Game Thread Frames Over 30 fps: 50
+		Avg. Work (ms): 30.00
 		Total Time(secs): 12.00
 		GPU Time(mean): 9.00
 		RHI: D3D11
@@ -41,6 +43,7 @@
 		Game Thread Frames Over 15 fps: 4
 		Game Thread Frames Over 30 fps: 20
 		Game Thread Frames Over 60 fps: 8652
+		Avg. Work (ms): 8.90
 		Total Time(secs): 83.73
 		GPU Time(mean): 1.75
 		RHI: D3D11

@@ -1,11 +1,11 @@
 ; Builds MatchReady-Setup.exe with Inno Setup 6.7:
 ;   cargo build --release
-;   iscc /DVersion=1.0.0 installer\match-ready.iss
+;   iscc /DVersion=1.1.0 installer\match-ready.iss
 ;
 ; It installs for the current user only, so it never asks for administrator rights.
 
 #ifndef Version
-  #error Give the version, for example /DVersion=1.0.0
+  #error Give the version, for example /DVersion=1.1.0
 #endif
 
 [Setup]
@@ -68,7 +68,8 @@ begin
   Result := ExpandConstant('{localappdata}\MatchReady');
 end;
 
-{ Asks the app to bring the old graphics settings back. See prepare_uninstall in main.rs. }
+{ Version 1.0 could set the graphics to low and lock VALORANT's settings file. Asks the app
+  to undo that, if it is still so. See prepare_uninstall in main.rs. }
 function BringGraphicsBack: Integer;
 begin
   if not FileExists(ExpandConstant('{app}\match-ready.exe')) then
@@ -124,6 +125,7 @@ begin
     begin
       DeleteFile(OwnFolder + '\config.json');
       DeleteFile(OwnFolder + '\history.csv');
+      DeleteFile(OwnFolder + '\waiting.csv');
     end
     else
       DelTree(OwnFolder, True, True, True);

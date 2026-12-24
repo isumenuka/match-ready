@@ -1,9 +1,10 @@
-//! Low graphics in VALORANT's own settings file, because the user asked for it.
+//! Undoes "Low graphics" from version 1.0, which is no longer part of this app.
 //!
-//! This is the only file that may change something that belongs to VALORANT: six
-//! quality lines and the read-only mark of one text file, and only while the game is
-//! closed. A folder on the way there is named after the account, so messages from here
-//! never contain a path.
+//! Version 1.0 could set six quality lines in VALORANT's settings file to low and lock the
+//! file. This is the only file that may change something that belongs to VALORANT: it
+//! brings the old values back and unlocks the file, and only while the game is closed. A
+//! folder on the way there is named after the account, so messages from here never contain
+//! a path.
 
 use crate::{config, launch::GAME_EXE, procs};
 use std::cmp::Reverse;
@@ -13,8 +14,6 @@ use std::path::{Path, PathBuf};
 
 const SETTINGS: &str = "WindowsClient\\GameUserSettings.ini";
 const SECTION: &str = "[ScalabilityGroups]";
-/// View distance, shadows, effects and foliage are not in this list, because they can
-/// change how well you see enemies.
 const LINES: [&str; 6] = [
     "sg.AntiAliasingQuality",
     "sg.GlobalIlluminationQuality",
@@ -27,32 +26,6 @@ const LINES: [&str; 6] = [
 const SAVED: &str = "game-settings-";
 const LOW: &str = "0";
 const ALL_LOW: [&str; LINES.len()] = [LOW; LINES.len()];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Change {
-    /// The file was still low and locked.
-    Nothing,
-    /// The first time. The old values were saved.
-    First,
-    /// Something had changed or unlocked the file since the last time.
-    Again,
-}
-
-impl Change {
-    pub fn text(self) -> &'static str {
-        match self {
-            Change::Nothing => "Graphics are still low and locked.",
-            Change::First => "Graphics set to low and locked.",
-            Change::Again => "The settings file had been changed: low and locked again.",
-        }
-    }
-}
-
-/// Sets the graphics of whoever played last to low and locks the file.
-pub fn apply() -> Result<Change, String> {
-    refuse_if_open(procs::is_running(GAME_EXE))?;
-    apply_in(&valorant(), &config::folder())
-}
 
 /// Brings the old values back and unlocks the file, for every account that was changed.
 /// Returns how many files that were.
@@ -71,7 +44,7 @@ pub enum Farewell {
     Failed,
 }
 
-/// Brings the old graphics back for the last time. `in_use` says if low graphics is
+/// Brings the old graphics back for the last time. `in_use` says if low graphics was
 /// switched on. Without that and without a saved copy, a locked file is not ours.
 pub fn undo_for_good(in_use: bool) -> Farewell {
     let running = procs::is_running(GAME_EXE);
@@ -90,14 +63,14 @@ fn undo_for_good_in(running: Option<bool>, in_use: bool, game: &Path, own: &Path
     }
 }
 
+/// The old values are still waiting to be brought back.
+pub fn is_changed() -> bool {
+    has_saved_copy(&config::folder())
+}
+
 fn has_saved_copy(own: &Path) -> bool {
     let mut files = fs::read_dir(own).into_iter().flatten().flatten();
     files.any(|f| f.file_name().to_string_lossy().starts_with(SAVED))
-}
-
-/// Says what `apply` would do, and changes nothing.
-pub fn describe() -> String {
-    describe_in(&valorant(), &config::folder()).unwrap_or_else(|why| why)
 }
 
 fn valorant() -> PathBuf {
@@ -117,7 +90,6 @@ fn refuse_if_open(running: Option<bool>) -> Result<(), String> {
 
 /// One account's settings file, and where its old version is kept.
 struct Account {
-    folder: String,
     file: PathBuf,
     saved: PathBuf,
 }
@@ -131,29 +103,10 @@ fn accounts(game: &Path, own: &Path) -> Vec<Account> {
             Account {
                 file: entry.path().join(SETTINGS),
                 saved: own.join(format!("{SAVED}{}.ini", code(&folder))),
-                folder,
             }
         })
         .filter(|account| account.file.is_file())
         .collect()
-}
-
-/// Only whoever played last. The folder is called `<account>-<region>`.
-fn last_player(game: &Path, own: &Path) -> Result<Vec<Account>, String> {
-    let note = fs::read_to_string(game.join("WindowsClient\\RiotLocalMachine.ini"));
-    let note = note.unwrap_or_default();
-    let name = note
-        .lines()
-        .find_map(|line| line.strip_prefix("LastKnownUser="))
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .map(|name| format!("{name}-"));
-    let mut found = accounts(game, own);
-    found.retain(|a| name.as_ref().is_some_and(|name| a.folder.starts_with(name)));
-    if found.is_empty() {
-        return Err("VALORANT's settings file was not found. Play once, then try again.".into());
-    }
-    Ok(found)
 }
 
 /// Stands for an account in our own folder, so its id is not written down there.
@@ -236,24 +189,6 @@ fn replace(file: &Path, text: &str, locked: bool) -> Result<(), String> {
     done
 }
 
-fn apply_in(game: &Path, own: &Path) -> Result<Change, String> {
-    let mut change = Change::Nothing;
-    for account in last_player(game, own)? {
-        let text = read(&account.file)?;
-        let low = with_values(&text, &ALL_LOW).ok_or(UNKNOWN)?;
-        let first = !account.saved.exists();
-        if !first && low == text && is_locked(&account.file) {
-            continue;
-        }
-        if first {
-            config::write_file(&account.saved, &text)?;
-        }
-        replace(&account.file, &low, true)?;
-        change = if first { Change::First } else { Change::Again };
-    }
-    Ok(change)
-}
-
 fn undo_in(game: &Path, own: &Path) -> Result<usize, String> {
     let mut count = 0;
     for account in accounts(game, own) {
@@ -274,22 +209,6 @@ fn undo_in(game: &Path, own: &Path) -> Result<usize, String> {
         count += 1;
     }
     Ok(count)
-}
-
-fn describe_in(game: &Path, own: &Path) -> Result<String, String> {
-    let mut lines = 0;
-    let mut locked = true;
-    for account in last_player(game, own)? {
-        let text = read(&account.file)?;
-        let now = values(&text).ok_or(UNKNOWN)?;
-        lines += now.iter().filter(|value| **value != LOW).count();
-        locked &= is_locked(&account.file);
-    }
-    Ok(match (lines, locked) {
-        (0, true) => "nothing, they are low and locked".into(),
-        (0, false) => "lock the settings file, they are low".into(),
-        _ => format!("{lines} lines to low, then lock the settings file"),
-    })
 }
 
 #[cfg(test)]
@@ -327,13 +246,16 @@ mod tests {
                 fs::create_dir_all(file.parent().unwrap()).unwrap();
                 fs::write(file, TEXT).unwrap();
             }
-            pc.set_last_player(&format!("[UserInfo]\r\nLastKnownUser={LAST}\r\n"));
             pc
         }
 
-        fn set_last_player(&self, text: &str) {
-            let note = self.game.join("WindowsClient\\RiotLocalMachine.ini");
-            fs::write(note, text).unwrap();
+        /// Leaves an account the way version 1.0 did.
+        fn make_low(&self, account: &str) {
+            let mut all = accounts(&self.game, &self.own).into_iter();
+            let account = all.find(|a| a.file == self.file(account)).unwrap();
+            let text = read(&account.file).unwrap();
+            config::write_file(&account.saved, &text).unwrap();
+            replace(&account.file, &with_values(&text, &ALL_LOW).unwrap(), true).unwrap();
         }
 
         fn file(&self, account: &str) -> PathBuf {
@@ -350,16 +272,8 @@ mod tests {
             fs::write(self.file(LAST), text).unwrap();
         }
 
-        fn apply(&self) -> Result<Change, String> {
-            apply_in(&self.game, &self.own)
-        }
-
         fn undo(&self) -> Result<usize, String> {
             undo_in(&self.game, &self.own)
-        }
-
-        fn describe(&self) -> String {
-            describe_in(&self.game, &self.own).unwrap_or_else(|why| why)
         }
 
         /// Names of the files in our own folder.
@@ -404,42 +318,28 @@ mod tests {
     }
 
     #[test]
-    fn locks_the_file_and_brings_back_the_same_bytes() {
+    fn brings_back_the_same_bytes_and_unlocks_the_file() {
         let pc = Pc::new("same");
-        assert_eq!(pc.describe(), "6 lines to low, then lock the settings file");
-        assert_eq!(pc.apply(), Ok(Change::First));
+        assert_eq!(pc.undo(), Ok(0), "nothing to do on a new PC");
+        pc.make_low(LAST);
         assert_eq!(pc.text(), with_values(TEXT, &ALL_LOW).unwrap());
-        assert!(is_locked(&pc.file(LAST)) && !pc.leftovers());
-        assert!(fs::write(pc.file(LAST), "x").is_err(), "the lock must hold");
-        assert_eq!(pc.describe(), "nothing, they are low and locked");
-        assert_eq!(pc.apply(), Ok(Change::Nothing));
+        assert!(is_locked(&pc.file(LAST)) && has_saved_copy(&pc.own));
 
         assert_eq!(pc.undo(), Ok(1));
         assert_eq!(pc.text(), TEXT);
         assert!(!is_locked(&pc.file(LAST)) && !pc.leftovers());
         assert!(pc.saved().is_empty());
         assert_eq!(pc.undo(), Ok(0));
-        assert_eq!(pc.apply(), Ok(Change::First));
     }
 
     #[test]
-    fn repairs_the_file_and_never_forgets_the_first_values() {
-        let pc = Pc::new("repair");
-        pc.apply().unwrap();
-        // The game got around the lock: other graphics and another resolution.
+    fn keeps_everything_else_that_changed_since() {
+        let pc = Pc::new("since");
+        pc.make_low(LAST);
         let other = TEXT
             .replace("Quality=3", "Quality=2")
             .replace("1920", "1280");
         pc.meddle(&other);
-        assert_eq!(pc.apply(), Ok(Change::Again));
-        assert_eq!(pc.text(), with_values(&other, &ALL_LOW).unwrap());
-        assert!(is_locked(&pc.file(LAST)));
-        // Only the lock is gone.
-        lock(&pc.file(LAST), false).unwrap();
-        assert_eq!(pc.describe(), "lock the settings file, they are low");
-        assert_eq!(pc.apply(), Ok(Change::Again));
-        assert!(is_locked(&pc.file(LAST)));
-
         assert_eq!(pc.undo(), Ok(1));
         let first = values(TEXT).unwrap();
         assert_eq!(pc.text(), with_values(&other, &first).unwrap());
@@ -447,27 +347,22 @@ mod tests {
     }
 
     #[test]
-    fn touches_only_the_last_player() {
+    fn brings_back_every_account() {
         let pc = Pc::new("player");
-        pc.apply().unwrap();
-        for file in [pc.file(OTHER), pc.game.join(SETTINGS)] {
+        pc.make_low(LAST);
+        assert!(!is_locked(&pc.file(OTHER)));
+        pc.make_low(OTHER);
+        assert_eq!(pc.undo(), Ok(2));
+        for file in [pc.file(LAST), pc.file(OTHER), pc.game.join(SETTINGS)] {
             assert_eq!(fs::read_to_string(&file).unwrap(), TEXT);
             assert!(!is_locked(&file));
-        }
-        // Then the other account plays. Undo must bring back both.
-        pc.set_last_player(&format!("[UserInfo]\r\nLastKnownUser={OTHER}\r\n"));
-        assert_eq!(pc.apply(), Ok(Change::First));
-        assert!(is_locked(&pc.file(LAST)) && is_locked(&pc.file(OTHER)));
-        assert_eq!(pc.undo(), Ok(2));
-        for account in [LAST, OTHER] {
-            assert_eq!(fs::read_to_string(pc.file(account)).unwrap(), TEXT);
-            assert!(!is_locked(&pc.file(account)));
         }
     }
 
     #[test]
     fn changes_nothing_when_the_file_looks_different() {
         let pc = Pc::new("odd");
+        pc.make_low(LAST);
         let odd: [Vec<u8>; 7] = [
             "".into(),
             TEXT.replace("[ScalabilityGroups]", "[Something]").into(),
@@ -482,24 +377,17 @@ mod tests {
         ];
         for (i, text) in odd.iter().enumerate() {
             pc.meddle(text);
-            assert_eq!(pc.apply(), Err(UNKNOWN.into()), "odd text {i}");
-            assert_eq!(pc.describe(), UNKNOWN);
+            assert_eq!(pc.undo(), Err(UNKNOWN.into()), "odd text {i}");
             assert_eq!(&fs::read(pc.file(LAST)).unwrap(), text, "odd text {i}");
             assert!(!is_locked(&pc.file(LAST)) && !pc.leftovers());
-            assert!(pc.saved().is_empty());
+            assert_eq!(pc.saved().len(), 1, "the copy is still needed");
         }
     }
 
     #[test]
-    fn says_so_when_there_is_no_file() {
+    fn a_pc_without_the_game_is_fine() {
         let pc = Pc::new("missing");
-        for note in ["", "LastKnownUser=\r\n", "LastKnownUser=somebody-else\r\n"] {
-            pc.set_last_player(note);
-            assert!(pc.apply().unwrap_err().contains("was not found"), "{note}");
-        }
-        assert_eq!(pc.text(), TEXT);
         let nowhere = pc.root.join("nowhere");
-        assert!(apply_in(&nowhere, &pc.own).is_err());
         assert_eq!(undo_in(&nowhere, &pc.own), Ok(0));
         assert!(!nowhere.exists() && pc.saved().is_empty());
     }
@@ -521,21 +409,17 @@ mod tests {
             how.read(true).share_mode(read_only_for_others);
             how.open(pc.file(LAST)).unwrap()
         };
+        pc.make_low(LAST);
+        let low = pc.text();
         let held = hold();
-        let why = pc.apply().unwrap_err();
+        let why = pc.undo().unwrap_err();
         assert!(
             why.starts_with("Could not save GameUserSettings.ini"),
             "{why}"
         );
         assert!(!why.contains(LAST));
-        assert!(!is_locked(&pc.file(LAST)) && !pc.leftovers());
-        assert_eq!(pc.text(), TEXT);
-        drop(held);
-
-        pc.apply().unwrap();
-        let held = hold();
-        assert!(pc.undo().is_err());
         assert!(is_locked(&pc.file(LAST)) && !pc.leftovers());
+        assert_eq!(pc.text(), low);
         drop(held);
         assert_eq!(pc.undo(), Ok(1));
         assert_eq!(pc.text(), TEXT);
@@ -544,7 +428,7 @@ mod tests {
     #[test]
     fn unlocks_even_when_the_saved_copy_is_gone() {
         let pc = Pc::new("copy");
-        pc.apply().unwrap();
+        pc.make_low(LAST);
         fs::remove_dir_all(&pc.own).unwrap();
         assert_eq!(pc.undo(), Ok(1));
         assert!(!is_locked(&pc.file(LAST)));
@@ -566,7 +450,7 @@ mod tests {
         assert!(is_locked(&pc.file(LAST)));
 
         pc.meddle(TEXT);
-        pc.apply().unwrap();
+        pc.make_low(LAST);
         for running in [Some(true), None] {
             assert_eq!(bye(running, true), Farewell::GameIsOpen);
             assert!(is_locked(&pc.file(LAST)) && pc.saved().len() == 1);
@@ -586,7 +470,7 @@ mod tests {
     #[test]
     fn the_account_is_not_written_down() {
         let pc = Pc::new("private");
-        pc.apply().unwrap();
+        pc.make_low(LAST);
         let saved = pc.saved();
         assert_eq!(saved.len(), 1);
         assert_eq!(

@@ -13,31 +13,58 @@ When you press **Boost & Play**, it:
 1. closes the programs you ticked, and only those
 2. gives your other open programs a lower priority, so the game goes first when the processor is busy
 3. pauses the background Wi-Fi scans that can cause lag, and reconnects Wi-Fi first if the PC has been on for more than 12 hours
-4. starts VALORANT the same way as Riot's own shortcut
+4. switches your laptop's performance mode on, if you want that and your laptop has it ([more below](#performance-mode))
+5. starts VALORANT the same way as Riot's own shortcut
 
-When the game closes, it restores the priorities and Wi-Fi scans. It does not reopen the programs you closed. You then see a short report: average FPS, slow frames, packet loss, and whether lag came from your own network or from the internet line behind it.
+When the game closes, everything goes back to how it was. Only the programs you closed stay closed. You then see a short report: average FPS, slow frames, packet loss, processor speed and temperature, what limits your FPS, and whether lag came from your own network or from the internet line behind it.
 
 It also checks the PC before you play: charger, free memory, Wi-Fi band, ping, and how long Windows has been running.
 
 ## Will I get more FPS?
 
-Maybe. It depends on what else is running on your PC. If little is running, you may see no difference. The report compares your games with and without the app, so you can judge for yourself. Look at three or more sessions, because one can be lucky.
+Maybe a little. Don't expect a big jump. The report tells you what limits your FPS:
+
+- **The processor.** This is common in VALORANT. A cooler or faster processor and faster RAM help. Low graphics settings hardly do.
+- **The graphics card.** Then lower graphics settings in the game help most.
+- **An FPS limit or VSync.** Then your PC has time left, and you can raise the limit in the game.
+
+On the laptop this app was made on, the processor is the limit. Closing programs and low graphics made no difference there. Closing programs still frees memory, which helps if your PC runs out of it.
+
+Did you change something, such as a game setting, the Wi-Fi or a part? Press **I changed something**. From then on, the report compares your new games with the ones before. Play three games before you judge, because one can be lucky.
+
+## Performance mode
+
+Many Dell and Alienware gaming laptops have a performance mode, also called G-Mode or Game Shift. The processor gets more power and the fans get loud. Often a key switches it, but that key needs Dell's own program. Match Ready can switch it on when you start the game and off when you close it.
+
+The checkbox appears only on these laptops, and it is **off** until you tick it:
+
+- **Dell:** G3, G5, G15 and G16
+- **Alienware:** m16 R1 (not the AMD version), m18, x16, 16 Area-51, 16 Aurora, 16X Aurora and 18 Area-51
+
+The list comes from the Linux driver for these laptops. The app itself was tested on only one of them so far, a Dell G5 15 SE. If something goes wrong on yours, please [open an issue](https://github.com/isumenuka/match-ready/issues).
+
+Good to know:
+
+- In a 90-second test on that laptop, the processor stayed about 6% faster (3.76 instead of 3.54 GHz). It also got hotter: 100 °C instead of 92 °C. Dell built this mode, and the laptop slows down by itself before it gets too hot.
+- Only an administrator may switch it, so **Windows asks you before every game**. It shows "Unknown publisher", because the app is not signed. If you choose No, the game starts without performance mode.
+- After your Yes, a small helper switches the mode on, waits, and brings the old mode back. It does nothing else and takes no orders. It also brings the old mode back if the app crashes.
+- The PC may stand still for about a second when the mode switches. Normally that is before the game starts and after it closes.
+- It works only with the charger plugged in.
 
 ## Can I get banned for using it?
 
 Nobody can promise that you won't, and neither does this app. This is what it does to keep the risk low:
 
 - It never opens, changes or reads the memory of VALORANT, the Riot Client or Vanguard. It does not change their priority either.
-- It has no overlay, no macros, no drivers and no code injection, and it never asks for administrator rights.
+- It has no overlay, no macros, no drivers and no code injection.
+- It asks for administrator rights only for performance mode, and only if you switched that on. The helper talks to the laptop's firmware and never to a game.
 - It reads the game's own log file only after the game has closed.
 
 Riot has not reviewed or approved this app.
 
-### The "Low graphics" option
+### "Low graphics" is gone
 
-This option is **off** unless you switch it on, and it is the riskiest part of the app. It sets six quality lines in VALORANT's settings file to low and locks the file, only while the game is closed. Riot has no rule that clearly allows this, and its terms forbid changing its services. The gain may also be small. The safe way is to choose low graphics in VALORANT's own video settings.
-
-While the file is locked, VALORANT cannot save changes to resolution, fullscreen or VSync. Untick the box to unlock the file and get your old graphics back.
+Version 1.0 had an option that set VALORANT's graphics to low and locked its settings file. It was the riskiest part of the app, and it did not make the game faster, so it was removed. If you used it, open the new version while VALORANT is closed. Your old graphics come back and the file is unlocked. After that, the app changes no VALORANT file at all. You can still choose low graphics in VALORANT's own video settings.
 
 ## Install
 
@@ -71,7 +98,7 @@ gh attestation verify .\MatchReady-Setup.exe --repo isumenuka/match-ready
 1. Close VALORANT and Match Ready.
 2. Open Windows **Settings > Apps**, find **Match Ready** and choose **Uninstall**.
 
-If you used "Low graphics", your old graphics come back and the settings file is unlocked first. Then the program, its shortcuts, your settings and the game history are deleted.
+This deletes the program, its shortcuts, your settings and the game history. If "Low graphics" from version 1.0 is still active, your old graphics come back first.
 
 ## Privacy
 
@@ -88,10 +115,10 @@ You need [Rust](https://rustup.rs) with the `stable-x86_64-pc-windows-gnu` toolc
 ```powershell
 cargo test
 cargo build --release
-iscc /DVersion=1.0.0 installer\match-ready.iss
+iscc /DVersion=1.1.0 installer\match-ready.iss
 ```
 
-`src/guard.rs` holds the safety rules, and `src/gamefile.rs` is the only code that can change a VALORANT file.
+`src/guard.rs` holds the safety rules. `src/cooling.rs` is the only code that asks for administrator rights. `src/gamefile.rs` is the only code that can change a VALORANT file, and it only undoes what version 1.0 did.
 
 ## Licence
 

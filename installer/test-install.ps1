@@ -26,7 +26,7 @@ function Entries {
       Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'Match Ready*' }
   })
 }
-function Install { (Start-Process $Setup ($quiet + '/TASKS=desktopicon') -Wait -PassThru).ExitCode }
+function Install([string]$file = $Setup) { (Start-Process $file ($quiet + '/TASKS=desktopicon') -Wait -PassThru).ExitCode }
 function Uninstall { (Start-Process "$app\unins000.exe" $quiet -Wait -PassThru).ExitCode }
 function App([string]$arguments) { (Start-Process $exe $arguments -Wait -PassThru).ExitCode }
 function Is-Installed { (Test-Path $exe) -and (Entries).Count -eq 1 -and -not ($links | Where-Object { -not (Test-Path $_) }) }
@@ -79,11 +79,19 @@ Check 'uninstall succeeds' ((Uninstall) -eq 0)
 Check-Gone
 Check 'the settings file was not touched' ((Text) -ceq $before -and -not (Is-Locked))
 
-'--- low graphics'
-Check 'setup succeeds' ((Install) -eq 0)
-Check 'low graphics works' ((App '--low-graphics') -eq 0)
+# Version 1.0 had "Low graphics", which locks the settings file. Later versions only undo it.
+$first = "$env:RUNNER_TEMP\MatchReady-1.0.0.exe"
+Invoke-WebRequest 'https://github.com/isumenuka/match-ready/releases/download/v1.0.0/MatchReady-Setup.exe' -OutFile $first
+Check 'version 1.0.0 is the published one' ((Get-FileHash $first).Hash -eq 'ba8f55b37dcb9c51374cab6602fe92b6c44fa849a26e341765139afe4322045b')
+function Install-First {
+  Check 'setup of version 1.0.0 succeeds' ((Install $first) -eq 0)
+  Check 'its low graphics works' ((App '--low-graphics') -eq 0)
+  Check 'six lines are low and the file is locked' (([regex]::Matches((Text), 'Quality=0')).Count -eq 6 -and (Is-Locked))
+}
+
+'--- low graphics from version 1.0'
+Install-First
 $low = Text
-Check 'six lines are low and the file is locked' (([regex]::Matches($low, 'Quality=0')).Count -eq 6 -and (Is-Locked))
 $settings = [IO.File]::ReadAllText("$own\config.json")
 
 '--- while the app is open'
@@ -95,7 +103,8 @@ Close-App $window
 
 '--- update'
 Check 'setup succeeds' ((Install) -eq 0)
-Check 'settings and low graphics are kept' ([IO.File]::ReadAllText("$own\config.json") -ceq $settings -and (Text) -ceq $low -and (Is-Locked))
+Check 'the new version is installed' ((Entries)[0].DisplayVersion -eq $Version)
+Check 'setup itself changes no settings' ([IO.File]::ReadAllText("$own\config.json") -ceq $settings -and (Text) -ceq $low -and (Is-Locked))
 
 '--- a settings file that cannot be changed back'
 Write-Game 'something else'
@@ -110,9 +119,22 @@ Check 'still nothing was removed' (Is-Installed)
 Write-Game $low
 (Get-Item $file).IsReadOnly = $true
 
-'--- uninstall'
+'--- uninstall brings the old graphics back'
 Check 'uninstall succeeds' ((Uninstall) -eq 0)
 Check-Gone
 Check 'the settings file is the same as before' ((Text) -ceq $before -and -not (Is-Locked))
+
+'--- so does opening the new version'
+Install-First
+Check 'setup succeeds' ((Install) -eq 0)
+$window = Open-App
+Start-Sleep 4
+Picture 'after-update'
+Close-App $window
+Check 'the settings file is the same as before' ((Text) -ceq $before -and -not (Is-Locked))
+Check 'nothing is left to undo' (-not (Test-Path "$own\game-settings-*.ini"))
+Check 'uninstall succeeds' ((Uninstall) -eq 0)
+Check-Gone
+Check 'the settings file is still the same' ((Text) -ceq $before -and -not (Is-Locked))
 Remove-Item "$local\VALORANT" -Recurse -Force
 'All good.'

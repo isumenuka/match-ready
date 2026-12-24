@@ -1,8 +1,8 @@
-//! The whole run: close, quieten, reconnect, start VALORANT, watch, undo, report.
+//! The whole run: close, quieten, reconnect, speed up, start VALORANT, watch, undo, report.
 
 use crate::apps::{self, wide, App, Outcome};
 use crate::config::Config;
-use crate::gamefile;
+use crate::cooling::{self, PerformanceMode};
 use crate::monitor::Monitor;
 use crate::procs;
 use crate::report::{self, Record};
@@ -31,7 +31,9 @@ pub struct Job {
     pub force: bool,
     pub lower: Vec<String>,
     pub reconnect_wifi: bool,
-    pub low_graphics: bool,
+    pub performance: bool,
+    /// The app's window, or 0. A Windows prompt without one may only blink in the taskbar.
+    pub window: isize,
     /// Another program to use instead of VALORANT, for testing.
     pub stand_in: Option<PathBuf>,
 }
@@ -49,8 +51,17 @@ pub fn plan(config: &Config, shown: &[App], open: &[App], uptime_h: f64) -> Job 
         force: config.force_close,
         lower,
         reconnect_wifi: uptime_h >= config.long_uptime_hours,
-        low_graphics: config.low_graphics,
+        performance: config.performance_mode,
+        window: 0,
         stand_in: None,
+    }
+}
+
+/// File name of the game, or of the program that plays its part in a test.
+pub fn game_name(stand_in: Option<&Path>) -> String {
+    match stand_in {
+        Some(p) => p.file_name().unwrap_or_default().to_string_lossy().into(),
+        None => GAME_EXE.into(),
     }
 }
 
@@ -118,13 +129,27 @@ fn start(program: &Path, args: &str) -> Result<(), String> {
 struct Boost {
     lowered: apps::Lowered,
     wifi: Option<Wifi>,
+    performance: Option<PerformanceMode>,
 }
 
 impl Boost {
-    /// Returns how many programs got their normal priority back.
-    fn undo(&mut self) -> usize {
+    /// Returns what the user should know about it, with a space in front.
+    fn undo(&mut self) -> String {
         self.wifi = None; // turns background scanning back on
-        apps::restore(&std::mem::take(&mut self.lowered))
+        let mut text = String::new();
+        let restored = apps::restore(&std::mem::take(&mut self.lowered));
+        if restored > 0 {
+            text += &format!(" Normal priority again for {}.", programs(restored));
+        }
+        if let Some(mode) = self.performance.take() {
+            text += match mode.switch_off() {
+                true => " Performance mode is off again.",
+                false => {
+                    " Performance mode may still be on. If the fans stay loud, restart the PC."
+                }
+            };
+        }
+        text
     }
 }
 
@@ -141,10 +166,7 @@ pub fn run(job: &Job, stop: &AtomicBool, tell: &dyn Fn(Event)) -> Result<Done, S
         Some(p) => (p.clone(), ""),
         None => (riot_client()?, RIOT_ARGS),
     };
-    let game = match &job.stand_in {
-        Some(p) => p.file_name().unwrap_or_default().to_string_lossy().into(),
-        None => GAME_EXE.to_string(),
-    };
+    let game = game_name(job.stand_in.as_deref());
     // Never touch the network or other programs in the middle of a match.
     if procs::is_running(&game) != Some(false) {
         let name = match &job.stand_in {
@@ -194,52 +216,64 @@ pub fn run(job: &Job, stop: &AtomicBool, tell: &dyn Fn(Event)) -> Result<Done, S
     let mut boost = Boost {
         lowered: apps::lower(&job.lower),
         wifi,
+        performance: None,
     };
+    if job.performance && !stopped() {
+        say(
+            "Windows asks for permission to switch performance mode on. Please choose Yes. \
+             No question on the screen? Then click the blinking shield in the taskbar.",
+        );
+        match cooling::switch_on(job.window) {
+            Ok(mode) => {
+                boost.performance = Some(mode);
+                notes.push("Performance mode is on, so the fans are loud.".into());
+            }
+            Err(why) => notes.push(format!("Performance mode stays off: {why}")),
+        }
+    }
 
     if stopped() {
         return Ok(Done {
-            message: "Stopped. Everything is back to normal.".into(),
+            message: format!("Stopped.{}", boost.undo()),
             measured: None,
-        });
-    }
-    if job.low_graphics {
-        // The game reads its settings when it starts, so this comes right before it.
-        notes.push(match gamefile::apply() {
-            Ok(change) => change.text().into(),
-            Err(why) => format!("Graphics were not changed: {why}"),
         });
     }
     start(&program, args)?;
     say(&format!("{} Waiting for the game...", notes.join(" ")));
     if !wait_for_start(&game, &stopped) {
-        boost.undo();
         return Ok(Done {
-            message: "The game did not start. Everything is back to normal.".into(),
+            message: format!("The game did not start.{}", boost.undo()),
             measured: None,
         });
     }
 
+    let start = report::utc_now();
     tell(Event::GameStarted);
     say(&format!(
-        "{} The game is running. Have fun!",
+        "{} The game is running. Have fun! You do not need to press anything: when you close the \
+         game, everything goes back to normal.",
         notes.join(" ")
     ));
     let monitor = Monitor::start(&game);
     wait_for_end(&game, &stopped);
-    let mut measured = monitor.finish();
-    measured.boosted = true;
-    measured.wifi_reconnected = reconnected;
-    let restored = boost.undo();
-    let mut message = String::from(if stopped() {
-        "Stopped."
+    let measured = Record {
+        start,
+        boosted: true,
+        wifi_reconnected: reconnected,
+        performance: boost
+            .performance
+            .as_ref()
+            .is_some_and(PerformanceMode::is_on),
+        stopped: stopped(),
+        ..monitor.finish()
+    };
+    let how = if stopped() {
+        "Stopped early."
     } else {
         "Game closed."
-    });
-    if restored > 0 {
-        message += &format!(" Normal priority again for {}.", programs(restored));
-    }
+    };
     Ok(Done {
-        message,
+        message: format!("{how}{}", boost.undo()),
         measured: Some(measured),
     })
 }
@@ -283,8 +317,15 @@ fn pause(stopped: &dyn Fn() -> bool) -> bool {
 }
 
 /// Adds the finished session to the history and returns the whole history.
-pub fn save_session(done: &Done) -> Result<Vec<Record>, String> {
-    report::update_history(done.measured.clone())
+pub fn save_session(measured: &Record, game: &str) -> Result<Vec<Record>, String> {
+    report::keep(measured)?;
+    report::update_history(game)
+}
+
+/// After Stop the game is still open, and its log may be read only when it has closed.
+pub fn report_later(game: &str) -> Result<Vec<Record>, String> {
+    wait_for_end(game, &|| false);
+    report::update_history(game)
 }
 
 /// `--dry-run`: says what would happen and changes nothing.
@@ -293,9 +334,10 @@ pub fn describe(job: &Job) -> String {
         [] => "nothing".to_string(),
         _ => names.join(", "),
     };
-    let graphics = match job.low_graphics {
-        true => gamefile::describe(),
-        false => "nothing".into(),
+    let performance = match job.performance {
+        true if !cooling::available() => "no, the app cannot switch it on this PC",
+        true => "yes, after a yes in the Windows prompt",
+        false => "no",
     };
     let command = match riot_client() {
         Ok(p) => format!("\"{}\" {RIOT_ARGS}", p.display()),
@@ -303,7 +345,7 @@ pub fn describe(job: &Job) -> String {
     };
     format!(
         "Would close:           {}\nForce close:           {}\nWould lower priority:  {}\n\
-         Would reconnect Wi-Fi: {}\nWould set graphics:    {graphics}\n\
+         Would reconnect Wi-Fi: {}\nPerformance mode:      {performance}\n\
          Would start:           {command}\nWould watch for:       {GAME_EXE}",
         list(&job.close),
         if job.force { "yes" } else { "no" },
@@ -351,15 +393,15 @@ mod tests {
         let mut config = Config::default();
         let job = plan(&config, &open, &open, 3.0);
         assert!(job.close.is_empty() && !job.force && !job.reconnect_wifi);
-        assert!(!job.low_graphics);
+        assert!(!job.performance);
         assert_eq!(job.lower, ["chrome.exe", "code.exe"]);
 
         config.close = vec!["chrome.exe".into(), "not-open.exe".into()];
-        config.low_graphics = true;
+        config.performance_mode = true;
         let job = plan(&config, &open, &open, 26.0);
         assert_eq!(job.close, ["chrome.exe"]);
         assert_eq!(job.lower, ["code.exe"]);
-        assert!(job.reconnect_wifi && job.low_graphics);
+        assert!(job.reconnect_wifi && job.performance);
 
         // Chrome was opened after the list was made, so its tick was not on screen.
         let job = plan(&config, &open[1..], &open, 3.0);
