@@ -93,15 +93,15 @@ begin
     begin
       if SuppressibleTaskDialogMsgBox('VALORANT is open',
         'Match Ready has to unlock VALORANT''s settings file before it is removed. ' +
-        'Close VALORANT, then try again.', mbError, MB_RETRYCANCEL,
-        ['Try again', 'Stop'], 0, IDCANCEL) <> IDRETRY then
+        'Close VALORANT, then try again.', mbError,
+        MB_RETRYCANCEL, ['Try again', 'Stop'], 0, IDCANCEL) <> IDRETRY then
         Abort;
     end
     else
       case SuppressibleTaskDialogMsgBox('Your old graphics settings could not be brought back',
         'If you continue, VALORANT''s settings file may stay locked. Your old settings are ' +
-        'then kept in this folder:' + #13#10 + OwnFolder, mbError, MB_YESNOCANCEL,
-        ['Try again', 'Continue without them', 'Stop'], 0, IDCANCEL) of
+        'then kept in this folder:' + #13#10 + OwnFolder, mbError,
+        MB_YESNOCANCEL, ['Try again', 'Continue without them', 'Stop'], 0, IDCANCEL) of
         IDYES: ;
         IDNO:
           begin
